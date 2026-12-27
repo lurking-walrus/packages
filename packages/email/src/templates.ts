@@ -118,21 +118,62 @@ const ENTITIES: Record<string, string> = {
 	nbsp: " ",
 };
 
+const NOT_TEXT = new Set(["head", "style", "script"]);
+const ENDS_A_LINE = new Set(["p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "ul", "ol"]);
+
+/**
+ * The text between the tags, read in one pass so that removing one piece of markup can never
+ * assemble another. The result is plain text, not safe HTML.
+ */
+function stripTags(html: string): string {
+	let out = "";
+	let skipping: string | undefined;
+	let link: { href: string; start: number } | undefined;
+	let at = 0;
+	while (at < html.length) {
+		const open = html.indexOf("<", at);
+		if (!skipping) out += html.slice(at, open === -1 ? html.length : open);
+		if (open === -1) break;
+		if (html.startsWith("<!--", open)) {
+			const end = html.indexOf("-->", open + 4);
+			at = end === -1 ? html.length : end + 3;
+			continue;
+		}
+		const close = html.indexOf(">", open + 1);
+		if (close === -1 || !/[a-z/!?]/i.test(html.charAt(open + 1))) {
+			// Kept only where it cannot begin a tag, as in "a < b" or "<3".
+			if (!skipping && /^[\s\d=]?$/.test(html.charAt(open + 1))) out += "<";
+			at = open + 1;
+			continue;
+		}
+		at = close + 1;
+		const tag = html.slice(open + 1, close);
+		const name = /^\/?([a-z][a-z0-9]*)/i.exec(tag)?.[1]?.toLowerCase() ?? "";
+		const closing = tag.startsWith("/");
+		if (skipping) {
+			if (closing && name === skipping) skipping = undefined;
+		} else if (!closing && NOT_TEXT.has(name)) {
+			skipping = name;
+		} else if (name === "a" && !closing) {
+			const href = /\bhref\s*=\s*(["'])(.*?)\1/i.exec(tag)?.[2];
+			link = href === undefined ? undefined : { href, start: out.length };
+		} else if (name === "a" && link) {
+			const label = out.slice(link.start).trim();
+			const shown = label && label !== link.href ? `${label} (${link.href})` : link.href;
+			out = out.slice(0, link.start) + shown;
+			link = undefined;
+		} else if (name === "li" && !closing) {
+			out += "\n- ";
+		} else if (name === "br" || (closing && (ENDS_A_LINE.has(name) || name === "blockquote"))) {
+			out += "\n";
+		}
+	}
+	return out;
+}
+
 /** A readable plain-text part for HTML an app built itself. */
 export function htmlToText(html: string): string {
-	return html
-		.replace(/<(head|style|script)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
-		.replace(/<!--[\s\S]*?-->/g, "")
-		.replace(
-			/<a\b[^>]*?\bhref\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi,
-			(_all, _quote, href: string, label: string) => {
-				const visible = label.replace(/<[^>]*>/g, "").trim();
-				return visible && visible !== href ? `${visible} (${href})` : href;
-			},
-		)
-		.replace(/<li\b[^>]*>/gi, "\n- ")
-		.replace(/<br\s*\/?>|<\/(p|div|h[1-6]|tr|ul|ol|blockquote)\s*>/gi, "\n")
-		.replace(/<[^>]*>/g, "")
+	return stripTags(html)
 		.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (entity, name: string) => {
 			if (!name.startsWith("#")) return ENTITIES[name.toLowerCase()] ?? entity;
 			const code =

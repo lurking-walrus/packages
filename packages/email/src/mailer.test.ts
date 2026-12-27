@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EmailConfigError, EmailInputError, EmailSendError } from "./errors";
 import { createMailer, type MailerOptions, type SendEmailInput } from "./mailer";
+import { htmlToText } from "./templates";
 import { memorySendLedger, memorySuppressionStore, testTransport } from "./testing";
 import type { SesClientLike } from "./transports";
 import { createUnsubscribeToken, readUnsubscribeToken } from "./unsubscribe";
@@ -284,5 +285,21 @@ describe("list mail", () => {
 		expect(readUnsubscribeToken("x".repeat(32), token)).toBeNull();
 		expect(readUnsubscribeToken(["x".repeat(32), secret], token)?.list).toBe("l");
 		expect(() => createUnsubscribeToken("short", { email: "", list: "" })).toThrow();
+	});
+});
+
+describe("htmlToText", () => {
+	it("keeps words and links, and drops what is not text", () => {
+		expect(
+			htmlToText(
+				'<head><title>x</title></head><!-- no --><p>a < b, <a href="https://demo.dev/x">read <b>this</b></a></p><ul><li>one</li></ul>',
+			),
+		).toBe("a < b, read this (https://demo.dev/x)\n\n- one");
+	});
+
+	it("does not assemble markup from what is left of other markup", () => {
+		expect(htmlToText("<<b></b>script>alert(1)<</b>/script>after")).not.toContain("<script");
+		expect(htmlToText("<!<!-- -->-- hidden")).not.toContain("<!--");
+		expect(htmlToText("before<script>never closed")).toBe("before");
 	});
 });
