@@ -22,6 +22,15 @@ export function manifestProblems(root, { dir, manifest }) {
 	);
 	need(manifest.files?.includes("dist"), 'files must include "dist"');
 	need(manifest.exports?.["./testing"], 'exports must have a "./testing" entry');
+	// Config loaders (drizzle-kit, tsx in a CommonJS app) `require` an export, which `import`
+	// alone does not answer. `default` comes last, or it would shadow the conditions after it.
+	for (const [key, value] of Object.entries(manifest.exports ?? {})) {
+		if (typeof value !== "object" || !value.import) continue;
+		need(
+			value.default === value.import && Object.keys(value).at(-1) === "default",
+			`exports["${key}"] must end with "default", the same file as "import"`,
+		);
+	}
 	for (const script of ["build", "test", "typecheck"]) {
 		need(manifest.scripts?.[script], `needs a "${script}" script`);
 	}

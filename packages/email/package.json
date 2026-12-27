@@ -1,6 +1,6 @@
 {
   "name": "@kornorg/email",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Email for Lurking Walrus Next.js apps: SES sending, templates, one-click unsubscribe, bounce and complaint handling, and the support form's server side.",
   "license": "Apache-2.0",
   "repository": {
@@ -31,23 +31,28 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.mjs"
+      "import": "./dist/index.mjs",
+      "default": "./dist/index.mjs"
     },
     "./schema": {
       "types": "./dist/schema.d.ts",
-      "import": "./dist/schema.mjs"
+      "import": "./dist/schema.mjs",
+      "default": "./dist/schema.mjs"
     },
     "./support": {
       "types": "./dist/support.d.ts",
-      "import": "./dist/support.mjs"
+      "import": "./dist/support.mjs",
+      "default": "./dist/support.mjs"
     },
     "./support/schema": {
       "types": "./dist/support-schema.d.ts",
-      "import": "./dist/support-schema.mjs"
+      "import": "./dist/support-schema.mjs",
+      "default": "./dist/support-schema.mjs"
     },
     "./testing": {
       "types": "./dist/testing.d.ts",
-      "import": "./dist/testing.mjs"
+      "import": "./dist/testing.mjs",
+      "default": "./dist/testing.mjs"
     },
     "./package.json": "./package.json"
   },

@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { type AuditOptions, auditThirdParties } from "../audit";
-import { type CheckLegalConfigOptions, checkLegalConfig } from "../config";
+import { type CheckLegalConfigOptions, type ConfigProblem, checkLegalConfig } from "../config";
 import { type ConsentConfig, defineConsent, resolveConsent } from "../consent";
 import { readConsent } from "../server";
 
@@ -17,6 +17,12 @@ export { type AuditOptions, auditThirdParties, SERVICES, type Service } from "..
 export type LegalKitOptions = {
 	config: object;
 	configCheck?: CheckLegalConfigOptions;
+	/**
+	 * For a template repository whose config is not filled in yet: placeholder values are
+	 * reported as a warning instead of failing. Missing values still fail. Derive it from
+	 * something a generated app changes (see the README), or every app inherits it.
+	 */
+	template?: boolean;
 	/** The app's `LEGAL_VERSION`. */
 	version: string;
 	consent: ConsentConfig;
@@ -24,11 +30,28 @@ export type LegalKitOptions = {
 	audit?: AuditOptions | false;
 };
 
+/** The config problems that fail the suite. With `template`, placeholders are only reported. */
+export function configFailures({
+	config,
+	configCheck,
+	template,
+}: Pick<LegalKitOptions, "config" | "configCheck" | "template">): ConfigProblem[] {
+	const problems = checkLegalConfig(config, configCheck);
+	if (template !== true) return problems;
+	const unfilled = problems.filter((p) => p.problem === "placeholder").map((p) => p.field);
+	if (unfilled.length) {
+		console.warn(
+			`Legal config is an unfilled template. Placeholder values: ${unfilled.join(", ")}`,
+		);
+	}
+	return problems.filter((p) => p.problem !== "placeholder");
+}
+
 export function describeLegalKit(options: LegalKitOptions): void {
 	const { consent } = options;
 	describe("@kornorg/legal wiring", () => {
 		it("has no missing or placeholder value in the legal config", () => {
-			expect(checkLegalConfig(options.config, options.configCheck)).toEqual([]);
+			expect(configFailures(options)).toEqual([]);
 		});
 
 		it("has a terms version", () => {

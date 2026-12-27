@@ -3,11 +3,12 @@
 // Needs `pnpm build` first.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { manifestProblems, untypedEntrypoints } from "./lib/conformance.mjs";
 import { listPackages } from "./lib/packages.mjs";
 import { exec, tarballName } from "./lib/release.mjs";
+import { schemaEntrypoints, schemaExportProblems } from "./lib/schema-exports.mjs";
 
 const root = process.cwd();
 const bin = join(dirname(fileURLToPath(import.meta.url)), "..", "node_modules", ".bin");
@@ -26,6 +27,12 @@ for (const pkg of listPackages(root).filter((p) => !p.manifest.private)) {
 		continue;
 	}
 	const tarball = join(out, tarballName(pkg.manifest));
+	const app = join(out, `app-${basename(pkg.dir)}`);
+	for (const problem of schemaExportProblems(root, pkg, tarball, app)) {
+		fail(`${pkg.dir}: ${problem}`);
+	}
+	const schemas = schemaEntrypoints(pkg.manifest);
+	if (schemas.length) console.log(`--- drizzle-kit ${pkg.manifest.name}: ${schemas.join(" ")}`);
 	const skip = untypedEntrypoints(pkg.manifest);
 	for (const [tool, args] of [
 		["publint", ["run", tarball, "--strict"]],

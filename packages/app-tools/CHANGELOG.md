@@ -5,6 +5,14 @@ All notable changes to `@kornorg/app-tools` are recorded here, newest first. The
 [Semantic Versioning](https://semver.org/). Each section is published as that version's GitHub
 Release notes.
 
+## [0.1.1]
+
+### Fixed
+
+- Every export now also answers `require` (a `default` condition), so tools that load files that
+  way, such as drizzle-kit and `tsx` in a CommonJS app, no longer fail with
+  `ERR_PACKAGE_PATH_NOT_EXPORTED`.
+
 ## [0.1.0]
 
 The first release: setup, database and migration tooling for a Next.js app on Drizzle and
