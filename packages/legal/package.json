@@ -1,0 +1,122 @@
+{
+  "name": "@kornorg/legal",
+  "version": "0.1.0",
+  "description": "Cookie consent, terms acceptance and legal page parts for Lurking Walrus apps. Behaviour only: every word on screen comes from the app.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lurking-walrus/packages.git",
+    "directory": "packages/legal"
+  },
+  "homepage": "https://github.com/lurking-walrus/packages/tree/main/packages/legal#readme",
+  "bugs": {
+    "url": "https://github.com/lurking-walrus/packages/issues"
+  },
+  "keywords": [
+    "cookie-consent",
+    "global-privacy-control",
+    "terms",
+    "nextjs",
+    "react"
+  ],
+  "type": "module",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "bin": {
+    "kornorg-legal": "./dist/cli.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.mjs"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.mjs"
+    },
+    "./ui": {
+      "types": "./dist/ui.d.ts",
+      "import": "./dist/ui.mjs"
+    },
+    "./schema": {
+      "types": "./dist/schema.d.ts",
+      "import": "./dist/schema.mjs"
+    },
+    "./drizzle": {
+      "types": "./dist/drizzle.d.ts",
+      "import": "./dist/drizzle.mjs"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.mjs"
+    },
+    "./testing/browser": {
+      "types": "./dist/testing-browser.d.ts",
+      "import": "./dist/testing-browser.mjs"
+    },
+    "./styles.css": "./dist/styles.css",
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "MIGRATING.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "tsdown && node scripts/postbuild.mjs",
+    "prepack": "pnpm run build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
+    "test:watch": "vitest"
+  },
+  "peerDependencies": {
+    "@kornorg/design-system": ">=0.8.0 <1",
+    "drizzle-orm": "^0.45.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vitest": "^5.1.2"
+  },
+  "peerDependenciesMeta": {
+    "drizzle-orm": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
+    "@kornorg/auth": "0.1.0",
+    "@kornorg/design-system": "^0.9.0",
+    "@playwright/test": "1.65.1",
+    "@types/node": "^26",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "better-auth": "^1.7.29",
+    "drizzle-kit": "^0.31.11",
+    "drizzle-orm": "^0.45.4",
+    "esbuild": "0.28.1",
+    "next": "16.4.6",
+    "next-safe-action": "^8.7.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tsdown": "^0.23.7",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,86 @@
+{
+  "name": "@kornorg/email",
+  "version": "0.1.0",
+  "description": "Email for Lurking Walrus Next.js apps: SES sending, templates, one-click unsubscribe, bounce and complaint handling, and the support form's server side.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lurking-walrus/packages.git",
+    "directory": "packages/email"
+  },
+  "homepage": "https://github.com/lurking-walrus/packages/tree/main/packages/email#readme",
+  "bugs": {
+    "url": "https://github.com/lurking-walrus/packages/issues"
+  },
+  "keywords": [
+    "email",
+    "ses",
+    "unsubscribe",
+    "drizzle",
+    "nextjs"
+  ],
+  "type": "module",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs"
+    },
+    "./schema": {
+      "types": "./dist/schema.d.ts",
+      "import": "./dist/schema.mjs"
+    },
+    "./support": {
+      "types": "./dist/support.d.ts",
+      "import": "./dist/support.mjs"
+    },
+    "./support/schema": {
+      "types": "./dist/support-schema.d.ts",
+      "import": "./dist/support-schema.mjs"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown && node scripts/postbuild.mjs",
+    "prepack": "pnpm run build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "peerDependencies": {
+    "@aws-sdk/client-sesv2": "^3.1181.0",
+    "drizzle-orm": "^0.45.4",
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@aws-sdk/client-sesv2": "^3.1181.0",
+    "@electric-sql/pglite": "0.6.1",
+    "@types/node": "^26",
+    "drizzle-orm": "^0.45.4",
+    "tsdown": "^0.23.7",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
+  }
+}
