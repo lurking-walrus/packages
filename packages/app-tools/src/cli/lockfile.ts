@@ -8,7 +8,7 @@ import path from "node:path";
 import { CliError, type Context } from "./run";
 
 const KEY =
-	/^('(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^\s'"{}[\]#&*!|>%@`,?-].*?|[?-]\S.*?):(?:\s+(.*))?$/;
+	/^('(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^\s'"{}[\]#&*!|>%@`,?-].*?|[?-]\S.*?):(?:\s(.*))?$/;
 
 function unquote(key: string): string {
 	if (key.startsWith("'")) return key.slice(1, -1).replaceAll("''", "'");
@@ -32,9 +32,10 @@ function flowDuplicates(value: string): string[] | null {
 	let isKey = false;
 	for (let i = 0; i < value.length; i++) {
 		const c = value[i] as string;
-		const quoted = token === "" && /'(?:[^']|'')*'|"(?:[^"\\]|\\.)*"/y;
-		if (quoted) quoted.lastIndex = i;
-		const string = quoted ? quoted.exec(value)?.[0] : undefined;
+		const string =
+			token === ""
+				? /^(?:'[^']*(?:''[^']*)*'|"[^"\\]*(?:\\.[^"\\]*)*")/.exec(value.slice(i))?.[0]
+				: undefined;
 		const keys = stack.at(-1);
 		if (string) {
 			token = string;

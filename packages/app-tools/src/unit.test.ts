@@ -318,6 +318,18 @@ describe("ledger", () => {
 	});
 });
 
+describe("hostile input", () => {
+	it("is read in reasonable time", () => {
+		const long = "&".repeat(50_000);
+		const started = Date.now();
+		destructiveStatements(`SELECT E'${long}`);
+		destructiveStatements(`SELECT '${long}`);
+		readLockfile(`a: ${" ".repeat(50_000)}b\nc: {d: "${'\\"'.repeat(20_000)}\n`);
+		expect(Date.now() - started).toBeLessThan(5_000);
+		expect(destructiveStatements("SELECT E'it\\'s'; DROP TABLE a;")).toEqual(["DROP TABLE"]);
+	});
+});
+
 describe("lockfile", () => {
 	const good = `lockfileVersion: '9.0'
 importers:

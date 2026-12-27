@@ -9,9 +9,9 @@ const BREAKPOINT = "--> statement-breakpoint";
 
 const TOKEN = {
 	lineComment: /--[^\n\r]*/y,
-	escapeString: /[eE]'((?:[^'\\]+|\\[\s\S]|'')*)(?:'|$)/y,
-	string: /'((?:[^']+|'')*)(?:'|$)/y,
-	identifier: /"(?:[^"]+|"")*(?:"|$)/y,
+	escapeString: /[eE]'([^'\\]*(?:(?:\\[\s\S]|'')[^'\\]*)*)(?:'|$)/y,
+	string: /'([^']*(?:''[^']*)*)(?:'|$)/y,
+	identifier: /"[^"]*(?:""[^"]*)*(?:"|$)/y,
 	dollar: /\$(?:[A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/y,
 	word: /[A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*/y,
 };
