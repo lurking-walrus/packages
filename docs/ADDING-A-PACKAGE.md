@@ -16,7 +16,7 @@ A package is a folder in `packages/`, shaped like `@kornorg/auth`. Start it at `
 
 ## What the checks require
 
-- `name` `@kornorg/<folder>`, `version` x.y.z, `license` `MIT`, `type` `module`,
+- `name` `@kornorg/<folder>`, `version` x.y.z, `license` `Apache-2.0`, `type` `module`,
   `engines.node` `>=24`, `publishConfig.access` `public`, `files` with `dist`.
 - `repository`: `{ "type": "git", "url": "git+https://github.com/lurking-walrus/packages.git",
   "directory": "packages/<folder>" }`. npm refuses provenance without it.

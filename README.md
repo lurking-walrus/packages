@@ -56,4 +56,4 @@ A new package name needs one command from the owner, once:
 
 ## License
 
-[MIT](LICENSE)
+[Apache-2.0](LICENSE)

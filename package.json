@@ -2,7 +2,7 @@
   "name": "kornorg-packages",
   "private": true,
   "description": "The small shared npm packages of Lurking Walrus apps, each versioned and released on its own.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "repository": {
     "type": "git",

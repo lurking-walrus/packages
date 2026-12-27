@@ -10,7 +10,7 @@ export function manifestProblems(root, { dir, manifest }) {
 	};
 	need(manifest.name === `@kornorg/${basename(dir)}`, `name must be @kornorg/${basename(dir)}`);
 	need(parseVersion(manifest.version), "version must be x.y.z");
-	need(manifest.license === "MIT", 'license must be "MIT"');
+	need(manifest.license === "Apache-2.0", 'license must be "Apache-2.0"');
 	need(manifest.type === "module", 'type must be "module"');
 	need(manifest.engines?.node === ">=24", 'engines.node must be ">=24"');
 	need(manifest.publishConfig?.access === "public", 'publishConfig.access must be "public"');

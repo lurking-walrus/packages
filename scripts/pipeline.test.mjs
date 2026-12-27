@@ -35,7 +35,7 @@ const manifest = (dir, extra = {}) => ({
 	name: `@kornorg/${dir}`,
 	version: "0.1.0",
 	description: "A throwaway fixture.",
-	license: "MIT",
+	license: "Apache-2.0",
 	type: "module",
 	repository: {
 		type: "git",
