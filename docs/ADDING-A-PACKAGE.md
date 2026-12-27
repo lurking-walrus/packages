@@ -34,8 +34,8 @@ A package is a folder in `packages/`, shaped like `@kornorg/auth`. Start it at `
 - Tests that need Postgres skip themselves without a server, and go behind a `test:db` script
   too; CI starts one and runs it.
 - Every export with `import` also ends with `default`, the same file: config loaders such as
-  drizzle-kit use `require`. An export named `schema` or `drizzle` is run through
-  `drizzle-kit generate` against the packed tarball.
+  drizzle-kit use `require`. A package with an export named `schema` or `drizzle` has a
+  `drizzle-fixture.ts` using it, which `drizzle-kit generate` runs against the packed tarball.
 - A dependency on a sibling is `"workspace:^"` or `"workspace:*"`; the release publishes the
   sibling first and writes the real version.
 
