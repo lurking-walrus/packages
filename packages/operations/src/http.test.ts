@@ -140,6 +140,72 @@ describe("the HTTP handler", () => {
 		expect(await header(null)).toBeNull();
 	});
 
+	describe("a dry run asked for the wrong way", () => {
+		const run = vi.fn(async () => ({}));
+		const dryRun = vi.fn(async () => ({}));
+		const authenticate = vi.fn(async () => ({
+			actor: { userId: "a", via: "cli" as const, credentialId: "c" },
+		}));
+		const remove = defineOperation({
+			name: "tasks.remove",
+			description: "Remove a task.",
+			role: "user",
+			effect: "destructive",
+			http: { method: "DELETE", path: "/tasks/{id}" },
+			input: z.object({ id: z.string() }),
+			output: z.object({}),
+			run,
+			dryRun,
+		});
+		const send = createHttpHandler({
+			registry: createRegistry<OperationContext>([remove]),
+			basePath: "",
+			authenticate,
+		});
+		const attempt = (query: string, headers: Record<string, string> = {}) =>
+			send(new Request(`http://localhost/tasks/1${query}`, { method: "DELETE", headers }));
+
+		it.each([
+			"?dryRun=true",
+			"?dryrun=1",
+			"?dry-run=true",
+			"?Dry-Run=true",
+			"?DRY_RUN=false",
+			"?dry%2Drun",
+			"?other=1&dryRun=",
+		])("refuses %s before anything runs", async (query) => {
+			for (const headers of [{}, { "Dry-Run": "true" }]) {
+				const response = await attempt(query, headers as Record<string, string>);
+				expect(response.status).toBe(400);
+				expect(await response.json()).toMatchObject({
+					code: "bad_request",
+					error: expect.stringContaining('"Dry-Run: true" header'),
+				});
+			}
+			expect(authenticate).not.toHaveBeenCalled();
+			expect(run).not.toHaveBeenCalled();
+			expect(dryRun).not.toHaveBeenCalled();
+		});
+
+		it.each(["", "1", "yes", "TRUE", "true, true"])(
+			"refuses the header value %j before anything runs",
+			async (value) => {
+				const response = await attempt("", { "Dry-Run": value });
+				expect(response.status).toBe(422);
+				expect(run).not.toHaveBeenCalled();
+				expect(dryRun).not.toHaveBeenCalled();
+			},
+		);
+
+		it("still honours true and false", async () => {
+			expect((await attempt("", { "Dry-Run": "true" })).status).toBe(200);
+			expect(dryRun).toHaveBeenCalledOnce();
+			expect(run).not.toHaveBeenCalled();
+			expect((await attempt("", { "Dry-Run": "false" })).status).toBe(200);
+			expect(run).toHaveBeenCalledOnce();
+		});
+	});
+
 	it("reports a bug and hides it from the caller", async () => {
 		const broken = defineOperation({
 			name: "tasks.break",

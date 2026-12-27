@@ -60,6 +60,13 @@ export function createHttpHandler<Context extends OperationContext>(
 
 	return async (request) => {
 		const url = new URL(request.url);
+		// A dry run is asked for in a header. Ignoring it here would do the thing for real.
+		if ([...url.searchParams.keys()].some(isDryRunParameter)) {
+			return failure(400, {
+				code: "bad_request",
+				error: `A dry run is asked for with the "${DRY_RUN_HEADER}: true" header, not in the address. Nothing was done.`,
+			});
+		}
 		const match = findRoute(routes, request.method, url.pathname.slice(options.basePath.length));
 		if (!match.route) {
 			return match.allowed.length > 0
@@ -193,6 +200,11 @@ async function readBody(request: Request): Promise<Record<string, unknown>> {
 		throw new OperationError("invalid", "Body must be a JSON object.");
 	}
 	return { ...body };
+}
+
+/** `dryRun`, `dry-run`, `DRY_RUN` and so on. */
+function isDryRunParameter(name: string): boolean {
+	return name.replace(/[-_\s]/g, "").toLowerCase() === "dryrun";
 }
 
 /** Strict, because reading a misspelled "yes" as "no" would do the thing for real. */

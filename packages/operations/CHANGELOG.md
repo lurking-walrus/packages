@@ -4,9 +4,16 @@ All notable changes to `@kornorg/operations` are recorded here, newest first. Th
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [0.1.2]
+## [0.2.0]
 
-Nothing changes unless you set the new options.
+The new options change nothing unless you set them.
+
+### Changed
+
+- A request with a `dryRun` query parameter (in any case, with or without `-` or `_`) now gets a
+  400 that names the `Dry-Run: true` header, and nothing runs. Before, the parameter was ignored
+  and the change was made for real. An operation can no longer take an input of that name from
+  the query string.
 
 ### Added
 
