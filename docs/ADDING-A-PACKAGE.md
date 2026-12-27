@@ -31,6 +31,8 @@ A package is a folder in `packages/`, shaped like `@kornorg/auth`. Start it at `
   for a version bump.
 - A test that needs a browser goes behind a `test:browser` script; CI installs Chromium
   through the package's own Playwright and runs it.
+- Tests that need Postgres skip themselves without a server, and go behind a `test:db` script
+  too; CI starts one and runs it.
 - A dependency on a sibling is `"workspace:^"` or `"workspace:*"`; the release publishes the
   sibling first and writes the real version.
 

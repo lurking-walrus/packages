@@ -41,5 +41,22 @@ jobs:
             pnpm --filter "$name" exec playwright install --with-deps chromium
             pnpm --filter "$name" run test:browser
           done
+      # A package with a `test:db` script runs it here against a local Postgres. The unit test
+      # job has no server, where those tests skip themselves.
+      - name: Database tests
+        run: |
+          set -euo pipefail
+          sudo systemctl start postgresql
+          sudo -u postgres createuser --superuser "$USER"
+          # This runner is thrown away; let its local connections in without a password.
+          sudo sed -i -E 's/(scram-sha-256|md5)$/trust/' /etc/postgresql/*/main/pg_hba.conf
+          sudo systemctl reload postgresql
+          pg_isready -h localhost
+          psql -h localhost -d postgres -Atc 'select version()'
+          for manifest in packages/*/package.json; do
+            name=$(node -p 'const m = require("./" + process.argv[1]); m.scripts?.["test:db"] ? m.name : ""' "$manifest")
+            [ -n "$name" ] || continue
+            pnpm --filter "$name" run test:db
+          done
       - name: Manifests, publint and are-the-types-wrong
         run: pnpm check:packages
