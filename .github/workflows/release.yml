@@ -1,0 +1,111 @@
+name: Release
+
+# On a merge to main, publishes every package whose version is new on npm, by npm Trusted
+# Publishing (OIDC, no NPM_TOKEN) with provenance, tags `<name>@<version>`, creates the
+# GitHub Release from that package's CHANGELOG section, then checks each version installs
+# with valid provenance. No human step. One package failing does not stop the others; the
+# run still ends red. The logic is scripts/lib/release.mjs, with tests.
+#
+# Three jobs on purpose: `build` runs dependencies' and packages' code and holds no
+# credentials; `publish` holds them and runs only this repository's release script and npm;
+# `verify` installs what was published and holds nothing that can write.
+#
+# A package npm has never seen needs the owner once: docs/FIRST-PUBLISH.md. Its trusted
+# publisher names this file (release.yml) and the `npm` environment, which
+# lurking-walrus/infra's github/settings.json restricts to main. Renaming either breaks
+# publishing for every package.
+on:
+  push:
+    branches: [main]
+  # Safe to run at any time: published versions are skipped and a missing tag or Release is
+  # made. Daily, so a partial release, or a merge that started no workflow (one made with
+  # GITHUB_TOKEN does not), is picked up without anybody noticing first.
+  schedule:
+    - cron: "41 7 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build packages due for release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/release.mjs build --out release-artifacts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-artifacts
+          path: release-artifacts/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  publish:
+    name: Publish to npm
+    needs: build
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: write # tags and GitHub Releases
+      id-token: write # npm trusted publishing
+    outputs:
+      expected: ${{ steps.publish.outputs.expected }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # to find the commit a missing Release should point at
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Install an npm that supports trusted publishing
+        run: npm install -g npm@11.21.3
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-artifacts
+          path: release-artifacts
+      - name: Publish, tag and release
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release.mjs publish --out release-artifacts
+
+  verify:
+    name: Verify published packages
+    needs: publish
+    # Also after a partial failure: what did publish is still checked.
+    if: ${{ !cancelled() && needs.publish.outputs.expected != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm install -g npm@11.21.3
+      - name: Each version installs from npm with valid provenance
+        env:
+          EXPECTED: ${{ needs.publish.outputs.expected }}
+        run: |
+          set -euo pipefail
+          read -ra tags <<<"$EXPECTED"
+          node scripts/release.mjs verify "${tags[@]}"

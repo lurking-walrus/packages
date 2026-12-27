@@ -1,0 +1,30 @@
+name: Version guard
+
+# release.yml publishes on merge to main every package whose version is not yet on npm. A
+# change that ships without a bump would sit on main looking released while every app still
+# installs the old code, so this fails such a pull request. The rules, per package, are in
+# scripts/lib/version-guard.mjs, with tests.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: Version bump
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Require a version bump and changelog entry per changed package
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: node scripts/version-guard.mjs "origin/$BASE_REF"
