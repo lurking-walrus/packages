@@ -7,6 +7,20 @@ GitHub Release notes.
 
 No release changes an app's legal wording: the package ships none.
 
+## [0.2.0]
+
+### Added
+
+- `describeLegalKit({ template: true })`, for a template repository whose legal config is not
+  filled in yet: placeholder values are reported as a warning instead of failing. Missing values
+  still fail, and the default is unchanged.
+
+### Fixed
+
+- Every export now also answers `require` (a `default` condition), so tools that load files that
+  way, such as drizzle-kit and `tsx` in a CommonJS app, no longer fail with
+  `ERR_PACKAGE_PATH_NOT_EXPORTED`.
+
 ## [0.1.0]
 
 The first release.

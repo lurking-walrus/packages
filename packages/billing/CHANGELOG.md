@@ -4,6 +4,14 @@ All notable changes to `@kornorg/billing` are recorded here, newest first. The f
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.1]
+
+### Fixed
+
+- Every export now also answers `require` (a `default` condition), so tools that load files that
+  way, such as drizzle-kit and `tsx` in a CommonJS app, no longer fail with
+  `ERR_PACKAGE_PATH_NOT_EXPORTED`.
+
 ## [0.1.0]
 
 The first release: the Stripe billing code of `typescript-template` (its ADR-0013), as a

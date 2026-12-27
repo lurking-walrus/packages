@@ -163,6 +163,24 @@ It fails on a missing or placeholder config value and on a service the privacy p
 name. `describeLegalKit` expects an unset choice to prompt, which holds for notice and
 category configs alike.
 
+A template repository has no real details yet. `template: true` reports its placeholder values as
+a warning instead of failing; a missing value still fails. A literal `true` is copied into every
+app made from the template, so tie it to something a new app changes:
+
+```ts
+import packageJson from "../../package.json";
+
+describeLegalKit({
+	config: legalConfig,
+	version: LEGAL_VERSION,
+	consent: consentConfig,
+	template: packageJson.name === "my-template",
+});
+```
+
+An app made from the template then fails until its details are filled in. Leave a literal `true`
+only where unfilled details are intended.
+
 ```ts
 // e2e/consent.spec.ts
 import { expectNothingBeforeConsent } from "@kornorg/legal/testing/browser";

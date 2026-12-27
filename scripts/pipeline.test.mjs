@@ -46,8 +46,12 @@ const manifest = (dir, extra = {}) => ({
 	publishConfig: { access: "public" },
 	files: ["dist"],
 	exports: {
-		".": { types: "./dist/index.d.ts", import: "./dist/index.mjs" },
-		"./testing": { types: "./dist/testing.d.ts", import: "./dist/testing.mjs" },
+		".": { types: "./dist/index.d.ts", import: "./dist/index.mjs", default: "./dist/index.mjs" },
+		"./testing": {
+			types: "./dist/testing.d.ts",
+			import: "./dist/testing.mjs",
+			default: "./dist/testing.mjs",
+		},
 		"./package.json": "./package.json",
 	},
 	scripts: { build: "true", test: "true", typecheck: "true" },
@@ -184,6 +188,15 @@ describe("manifest rules", () => {
 		write("packages/one/tsconfig.json", { extends: "../../tsconfig.json" });
 		write("packages/one/package.json", manifest("one", { exports: {}, publishConfig: {} }));
 		expect(manifestProblems(root, listPackages(root)[0])).toHaveLength(3);
+	});
+
+	it("wants every export to answer `require` too", () => {
+		const exports = {
+			".": { import: "./dist/index.mjs" },
+			"./testing": { default: "./dist/testing.mjs", import: "./dist/testing.mjs" },
+		};
+		addPackage("one", { exports });
+		expect(manifestProblems(root, listPackages(root)[0])).toHaveLength(2);
 	});
 
 	it("leaves stylesheets out of the type check", () => {
