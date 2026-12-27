@@ -325,6 +325,7 @@ describe("hostile input", () => {
 		destructiveStatements(`SELECT E'${long}`);
 		destructiveStatements(`SELECT '${long}`);
 		readLockfile(`a: ${" ".repeat(50_000)}b\nc: {d: "${'\\"'.repeat(20_000)}\n`);
+		readLockfile(`$: ${": a".repeat(20_000)}\u2028`);
 		expect(Date.now() - started).toBeLessThan(5_000);
 		expect(destructiveStatements("SELECT E'it\\'s'; DROP TABLE a;")).toEqual(["DROP TABLE"]);
 	});

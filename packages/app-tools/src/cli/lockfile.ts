@@ -7,8 +7,9 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { CliError, type Context } from "./run";
 
+// A key ends at the first colon that whitespace or the end of the line follows.
 const KEY =
-	/^('(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^\s'"{}[\]#&*!|>%@`,?-].*?|[?-]\S.*?):(?:\s(.*))?$/;
+	/^('[^']*(?:''[^']*)*'|"[^"\\]*(?:\\.[^"\\]*)*"|(?:[^\s'"{}[\]#&*!|>%@`,?-]|[?-]\S)(?:[^:]|:(?!\s|$))*):(?:\s([\s\S]*))?$/;
 
 function unquote(key: string): string {
 	if (key.startsWith("'")) return key.slice(1, -1).replaceAll("''", "'");
