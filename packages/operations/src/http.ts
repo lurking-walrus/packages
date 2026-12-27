@@ -22,6 +22,11 @@ export type HttpHandlerOptions<Context extends OperationContext> = {
 	authenticate(request: Request): Promise<Context | null>;
 	/** What to tell a caller who isn't signed in. */
 	signInMessage?: string;
+	/**
+	 * The `WWW-Authenticate` header of a 401. `Bearer error="invalid_token"` when left out;
+	 * null sends none, for a sign-in that header has no word for, such as a session cookie.
+	 */
+	challenge?: string | null;
 	/** Reports an unexpected error. The caller only sees "something went wrong". */
 	onError?(error: unknown, operation: string): void;
 };
@@ -50,9 +55,18 @@ export function createHttpHandler<Context extends OperationContext>(
 	options: HttpHandlerOptions<Context>,
 ): (request: Request) => Promise<Response> {
 	const routes = compile(options.registry);
+	const challenge =
+		options.challenge === undefined ? 'Bearer error="invalid_token"' : options.challenge;
 
 	return async (request) => {
 		const url = new URL(request.url);
+		// A dry run is asked for in a header. Ignoring it here would do the thing for real.
+		if ([...url.searchParams.keys()].some(isDryRunParameter)) {
+			return failure(400, {
+				code: "bad_request",
+				error: `A dry run is asked for with the "${DRY_RUN_HEADER}: true" header, not in the address. Nothing was done.`,
+			});
+		}
 		const match = findRoute(routes, request.method, url.pathname.slice(options.basePath.length));
 		if (!match.route) {
 			return match.allowed.length > 0
@@ -82,8 +96,8 @@ export function createHttpHandler<Context extends OperationContext>(
 				return failure(
 					error.status,
 					{ code: error.code, error: error.message, issues: error.issues, hint: error.hint },
-					error.code === "unauthenticated"
-						? { "WWW-Authenticate": 'Bearer error="invalid_token"' }
+					error.code === "unauthenticated" && challenge !== null
+						? { "WWW-Authenticate": challenge }
 						: {},
 				);
 			}
@@ -186,6 +200,11 @@ async function readBody(request: Request): Promise<Record<string, unknown>> {
 		throw new OperationError("invalid", "Body must be a JSON object.");
 	}
 	return { ...body };
+}
+
+/** `dryRun`, `dry-run`, `DRY_RUN` and so on. */
+function isDryRunParameter(name: string): boolean {
+	return name.replace(/[-_\s]/g, "").toLowerCase() === "dryrun";
 }
 
 /** Strict, because reading a misspelled "yes" as "no" would do the thing for real. */

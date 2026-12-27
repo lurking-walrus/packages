@@ -4,6 +4,24 @@ All notable changes to `@kornorg/operations` are recorded here, newest first. Th
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0]
+
+The new options change nothing unless you set them.
+
+### Changed
+
+- A request with a `dryRun` query parameter (in any case, with or without `-` or `_`) now gets a
+  400 that names the `Dry-Run: true` header, and nothing runs. Before, the parameter was ignored
+  and the change was made for real. An operation can no longer take an input of that name from
+  the query string.
+
+### Added
+
+- `createHttpHandler` takes `challenge`, the `WWW-Authenticate` header of a 401, or null for
+  none. An API that signs callers in another way than with a bearer token no longer has to
+  announce one.
+- `buildOpenApi` takes `securitySchemes`, so the document can describe that sign-in.
+
 ## [0.1.1]
 
 ### Fixed

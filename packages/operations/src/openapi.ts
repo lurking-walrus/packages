@@ -13,8 +13,19 @@ type Json = Record<string, unknown>;
  */
 export function buildOpenApi<Context extends OperationContext>(
 	registry: OperationRegistry<Context>,
-	info: { title: string; version: string; basePath: string; description?: string },
+	info: {
+		title: string;
+		version: string;
+		basePath: string;
+		description?: string;
+		/**
+		 * How a caller signs in: OpenAPI security schemes by name, any one of which is enough.
+		 * A bearer token when left out. `{}` says the API needs no sign-in.
+		 */
+		securitySchemes?: Record<string, Json>;
+	},
 ): Json {
+	const securitySchemes = info.securitySchemes ?? { bearer: { type: "http", scheme: "bearer" } };
 	const paths: Record<string, Json> = {};
 	const byName = [...registry.operations].sort((a, b) => (a.name < b.name ? -1 : 1));
 	for (const operation of byName) {
@@ -94,10 +105,10 @@ export function buildOpenApi<Context extends OperationContext>(
 			...(info.description ? { description: info.description } : {}),
 		},
 		servers: [{ url: info.basePath }],
-		security: [{ bearer: [] }],
+		security: Object.keys(securitySchemes).map((name) => ({ [name]: [] })),
 		paths: Object.fromEntries(Object.entries(paths).sort(([a], [b]) => (a < b ? -1 : 1))),
 		components: {
-			securitySchemes: { bearer: { type: "http", scheme: "bearer" } },
+			securitySchemes,
 			responses: {
 				Error: {
 					description:

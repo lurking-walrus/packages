@@ -98,7 +98,20 @@ and let a test compare the two.
 | --- | --- |
 | Errors | `{ code, error, issues?, hint? }`. `code` is for programs, `error` for people |
 | Lists | `{ items, nextCursor }`, with `limit` and `cursor` |
-| Dry run | Header `Dry-Run: true`, repeated on the answer. Refused when the operation has none |
+| Dry run | Header `Dry-Run: true`, repeated on the answer. Refused when the operation has none, when the header is not `true` or `false`, and (400) when asked for in the query, as `?dryRun=true` |
+
+Both say the sign-in is a bearer token unless told otherwise. For another kind, set them together:
+
+```ts
+createHttpHandler({ /* … */ challenge: null }); // or the value your 401 should carry
+buildOpenApi(registry, {
+	/* … */
+	securitySchemes: { session: { type: "apiKey", in: "cookie", name: "session" } },
+});
+```
+
+These only change what the API says about itself. `authenticate` still decides who gets in, and
+if it reads a cookie it also has to refuse requests other websites make the browser send.
 
 ### 4. A test
 
