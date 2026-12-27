@@ -124,6 +124,22 @@ describe("the HTTP handler", () => {
 		});
 	});
 
+	it("announces a bearer token on a 401 unless told otherwise", async () => {
+		const header = async (challenge?: string | null) => {
+			const response = await createHttpHandler({
+				registry,
+				basePath: "",
+				authenticate: async () => null,
+				challenge,
+			})(new Request("http://localhost/teams/a/tasks"));
+			expect(response.status).toBe(401);
+			return response.headers.get("www-authenticate");
+		};
+		expect(await header()).toBe('Bearer error="invalid_token"');
+		expect(await header('Cookie realm="app"')).toBe('Cookie realm="app"');
+		expect(await header(null)).toBeNull();
+	});
+
 	it("reports a bug and hides it from the caller", async () => {
 		const broken = defineOperation({
 			name: "tasks.break",
@@ -239,5 +255,25 @@ describe("the OpenAPI document", () => {
 			},
 		});
 		expect(JSON.stringify(document)).not.toContain("additionalProperties");
+	});
+
+	it("describes a bearer sign-in unless told otherwise", () => {
+		const document = (securitySchemes?: Record<string, Record<string, unknown>>) =>
+			buildOpenApi(registry, { title: "T", version: "1", basePath: "/api", securitySchemes }) as {
+				security: unknown;
+				components: { securitySchemes: unknown };
+			};
+		const bearer = document();
+		expect(bearer.security).toEqual([{ bearer: [] }]);
+		expect(bearer.components.securitySchemes).toEqual({
+			bearer: { type: "http", scheme: "bearer" },
+		});
+
+		const session = { type: "apiKey", in: "cookie", name: "session" };
+		const cookie = document({ session });
+		expect(cookie.security).toEqual([{ session: [] }]);
+		expect(cookie.components.securitySchemes).toEqual({ session });
+
+		expect(document({}).security).toEqual([]);
 	});
 });

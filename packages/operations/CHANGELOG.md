@@ -4,6 +4,17 @@ All notable changes to `@kornorg/operations` are recorded here, newest first. Th
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.2]
+
+Nothing changes unless you set the new options.
+
+### Added
+
+- `createHttpHandler` takes `challenge`, the `WWW-Authenticate` header of a 401, or null for
+  none. An API that signs callers in another way than with a bearer token no longer has to
+  announce one.
+- `buildOpenApi` takes `securitySchemes`, so the document can describe that sign-in.
+
 ## [0.1.1]
 
 ### Fixed

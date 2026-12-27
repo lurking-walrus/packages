@@ -1,6 +1,6 @@
 {
   "name": "@kornorg/operations",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Define an action once with Zod and call it from server actions, an HTTP API, a CLI and AI agents. Includes the API handler and the OpenAPI document.",
   "license": "Apache-2.0",
   "repository": {

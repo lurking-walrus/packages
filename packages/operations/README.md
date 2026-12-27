@@ -94,6 +94,19 @@ a signed-in browser call your API.
 `buildOpenApi(registry, { title, version, basePath })` returns the OpenAPI document. Commit it,
 and let a test compare the two.
 
+Both say the sign-in is a bearer token unless told otherwise. For another kind, set them together:
+
+```ts
+createHttpHandler({ /* … */ challenge: null }); // or the value your 401 should carry
+buildOpenApi(registry, {
+	/* … */
+	securitySchemes: { session: { type: "apiKey", in: "cookie", name: "session" } },
+});
+```
+
+These only change what the API says about itself. `authenticate` still decides who gets in, and
+if it reads a cookie it also has to refuse requests other websites make the browser send.
+
 | | |
 | --- | --- |
 | Errors | `{ code, error, issues?, hint? }`. `code` is for programs, `error` for people |

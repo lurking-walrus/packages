@@ -22,6 +22,11 @@ export type HttpHandlerOptions<Context extends OperationContext> = {
 	authenticate(request: Request): Promise<Context | null>;
 	/** What to tell a caller who isn't signed in. */
 	signInMessage?: string;
+	/**
+	 * The `WWW-Authenticate` header of a 401. `Bearer error="invalid_token"` when left out;
+	 * null sends none, for a sign-in that header has no word for, such as a session cookie.
+	 */
+	challenge?: string | null;
 	/** Reports an unexpected error. The caller only sees "something went wrong". */
 	onError?(error: unknown, operation: string): void;
 };
@@ -50,6 +55,8 @@ export function createHttpHandler<Context extends OperationContext>(
 	options: HttpHandlerOptions<Context>,
 ): (request: Request) => Promise<Response> {
 	const routes = compile(options.registry);
+	const challenge =
+		options.challenge === undefined ? 'Bearer error="invalid_token"' : options.challenge;
 
 	return async (request) => {
 		const url = new URL(request.url);
@@ -82,8 +89,8 @@ export function createHttpHandler<Context extends OperationContext>(
 				return failure(
 					error.status,
 					{ code: error.code, error: error.message, issues: error.issues, hint: error.hint },
-					error.code === "unauthenticated"
-						? { "WWW-Authenticate": 'Bearer error="invalid_token"' }
+					error.code === "unauthenticated" && challenge !== null
+						? { "WWW-Authenticate": challenge }
 						: {},
 				);
 			}
