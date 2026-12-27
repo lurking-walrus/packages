@@ -1,0 +1,73 @@
+{
+  "name": "@kornorg/billing",
+  "version": "0.1.0",
+  "description": "Stripe subscription billing for Next.js and Drizzle apps: customers, checkout, portal, idempotent webhooks, entitlements and account deletion.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lurking-walrus/packages.git",
+    "directory": "packages/billing"
+  },
+  "homepage": "https://github.com/lurking-walrus/packages/tree/main/packages/billing#readme",
+  "bugs": {
+    "url": "https://github.com/lurking-walrus/packages/issues"
+  },
+  "keywords": [
+    "stripe",
+    "billing",
+    "drizzle",
+    "nextjs",
+    "webhooks"
+  ],
+  "type": "module",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs"
+    },
+    "./schema": {
+      "types": "./dist/schema.d.ts",
+      "import": "./dist/schema.mjs"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "CHANGELOG.md",
+    "MIGRATING.md"
+  ],
+  "scripts": {
+    "build": "tsdown && node scripts/postbuild.mjs",
+    "prepack": "pnpm run build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "peerDependencies": {
+    "drizzle-orm": "^0.45.4",
+    "stripe": "^23.2.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
+    "@types/node": "^26",
+    "drizzle-kit": "^0.31.11",
+    "drizzle-orm": "^0.45.4",
+    "stripe": "23.2.0",
+    "tsdown": "^0.23.7",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,19 @@
+# Changelog
+
+All notable changes to `@kornorg/operations` are recorded here, newest first. The format
+follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [0.1.0]
+
+The first release: the operation registry of `typescript-template`, as a package.
+
+### Added
+
+- `defineScope` and `defineOperation`: one definition with validated input and output, access
+  rules, an effect and an optional dry run.
+- `createHttpHandler`: the whole HTTP API from the registry, with one error format, cursor
+  pagination and the `Dry-Run` header.
+- `buildOpenApi`: the OpenAPI 3.1 document.
+- `CanInvalidate`: lets an operation clear cached data whichever interface called it.
+- `./testing`: `registryProblems`, `requestFor` and `recordInvalidate`.

@@ -9,7 +9,7 @@ released on its own.
 | `@kornorg/email` | Sending email and the support form |
 | `@kornorg/app-tools` | Database, setup and migration tooling |
 | `@kornorg/legal` | Consent and legal page parts |
-| `@kornorg/operations` | The operation registry (later) |
+| `@kornorg/operations` | The operation registry: define an action once |
 
 `@kornorg/auth`, `@kornorg/design-system` and the CLI kit have their own repositories.
 They are libraries, not services: each runs inside an app, on the app's own database.

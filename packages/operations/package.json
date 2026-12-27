@@ -1,0 +1,63 @@
+{
+  "name": "@kornorg/operations",
+  "version": "0.1.0",
+  "description": "Define an action once with Zod and call it from server actions, an HTTP API, a CLI and AI agents. Includes the API handler and the OpenAPI document.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lurking-walrus/packages.git",
+    "directory": "packages/operations"
+  },
+  "homepage": "https://github.com/lurking-walrus/packages/tree/main/packages/operations#readme",
+  "bugs": {
+    "url": "https://github.com/lurking-walrus/packages/issues"
+  },
+  "keywords": [
+    "zod",
+    "openapi",
+    "api",
+    "operations",
+    "typescript"
+  ],
+  "type": "module",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown && node scripts/postbuild.mjs",
+    "prepack": "pnpm run build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "peerDependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26",
+    "tsdown": "^0.23.7",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
+  }
+}
