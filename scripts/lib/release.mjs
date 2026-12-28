@@ -1,6 +1,7 @@
 // Release decisions and steps. Every outside command goes through `exec`, so the tests can
 // stand in for npm and GitHub.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -106,7 +107,9 @@ export function buildReleases({ root, out, run = exec, log = console.log }) {
 			must(run, "pnpm", ["--filter", name, "run", "test"], { cwd: root });
 			// pnpm, not npm: it rewrites `workspace:` ranges to real versions.
 			must(run, "pnpm", ["pack", "--pack-destination", out], { cwd: join(root, pkg.dir) });
-			results[tagFor(pkg.manifest)] = { ok: true };
+			const tarball = readFileSync(join(out, tarballName(pkg.manifest)));
+			const sha256 = createHash("sha256").update(tarball).digest("hex");
+			results[tagFor(pkg.manifest)] = { ok: true, sha256 };
 		} catch (error) {
 			results[tagFor(pkg.manifest)] = { ok: false, error: error.message };
 			log(`::error::${tagFor(pkg.manifest)} did not build: ${error.message}`);
@@ -140,96 +143,52 @@ export function versionCommit(pkg, { root, run = exec }) {
 	return log.trim().split("\n").filter(Boolean).at(-1) ?? null;
 }
 
-function createRelease(pkg, { root, out, target, run }) {
-	const tag = tagFor(pkg.manifest);
-	const notes = changelogSection(
-		readFileSync(join(root, pkg.dir, "CHANGELOG.md"), "utf8"),
-		pkg.manifest.version,
-	);
-	if (!notes)
-		throw new Error(`${pkg.dir}/CHANGELOG.md has no "## [${pkg.manifest.version}]" section`);
-	mkdirSync(out, { recursive: true });
-	const notesFile = join(out, `${tarballName(pkg.manifest)}.md`);
-	writeFileSync(notesFile, `${notes}\n`);
-	must(run, "gh", [
-		"release",
-		"create",
-		tag,
-		"--target",
-		target,
-		"--title",
-		tag,
-		"--notes-file",
-		notesFile,
-	]);
-}
-
 /**
- * The half with publishing rights. It runs no package code: it publishes the tarballs the
- * build made, then tags and releases. It works out what is due from its own checkout, not
- * from anything the build wrote beyond pass or fail. Running it again is safe: what is
- * already published is skipped, and a missing tag and Release are made.
+ * Everything the jobs that can publish or release need to know, worked out from the checkout
+ * before any dependency's code has run. They check nothing out and run no script from here.
+ * Running it again is safe: what is already published or released is left out.
  *
- * @returns `expected`: the tags that should now be on npm, for `verifyPublished`
+ * @returns `publish`: packages to publish, dependencies first; one with `error` is reported
+ *   instead. `published`: tags npm already has. `releases`: each tag with no GitHub Release
+ *   yet, with its commit and the notes file written to `out`.
  */
-export function publishReleases({
-	root,
-	out,
-	sha,
-	dryRun = false,
-	built,
-	run = exec,
-	log = console.log,
-}) {
-	const results = [];
-	const expected = [];
-	const failed = new Set();
+export function prepare({ root, out, sha, run = exec }) {
+	const publish = [];
+	const published = [];
+	const releases = {};
+	mkdirSync(out, { recursive: true });
 	for (const pkg of plan({ root, run })) {
-		const { name } = pkg.manifest;
 		const tag = tagFor(pkg.manifest);
-		const record = (status, message) => {
-			results.push({ tag, status, message });
-			if (status === "failed") failed.add(name);
-			log(
-				`${status === "failed" ? "::error::" : ""}${tag}: ${status}${message ? `, ${message}` : ""}`,
-			);
-		};
+		const file = tarballName(pkg.manifest);
+		const item = { tag, name: pkg.manifest.name, needs: pkg.needs, file };
+		if (pkg.action !== "publish" && pkg.action !== "published") {
+			publish.push({ ...item, error: pkg.reason });
+			continue;
+		}
 		try {
-			const blocker = pkg.needs.find((dep) => failed.has(dep));
 			if (pkg.action === "published") {
-				expected.push(tag);
-				if (dryRun || hasRelease(tag, run)) {
-					record("unchanged");
-				} else {
-					// An earlier run published and then failed to release.
-					const target = versionCommit(pkg, { root, run });
-					if (!target) throw new Error("no commit sets this version; create the Release by hand");
-					createRelease(pkg, { root, out, target, run });
-					record("released", "the missing tag and Release");
-				}
-			} else if (blocker) {
-				record("failed", `not published because ${blocker}, which it depends on, failed`);
-			} else if (pkg.action !== "publish") {
-				record("failed", pkg.reason);
-			} else if (!built[tag]?.ok) {
-				record("failed", built[tag]?.error ?? "the build job produced nothing for it");
-			} else {
-				const tarball = join(out, tarballName(pkg.manifest));
-				const args = ["publish", tarball, "--access", "public"];
-				// Provenance needs the CI's OIDC token, which a dry run has not got.
-				must(run, "npm", [...args, dryRun ? "--dry-run" : "--provenance"]);
-				if (!dryRun) {
-					expected.push(tag);
-					// Only after npm accepts it, so a failed publish never leaves a tag behind.
-					createRelease(pkg, { root, out, target: sha, run });
-				}
-				record(dryRun ? "would publish" : "published");
+				published.push(tag);
+				if (hasRelease(tag, run)) continue;
 			}
+			// Before publishing, because a version on npm can't be taken back to add them.
+			const notes = changelogSection(
+				readFileSync(join(root, pkg.dir, "CHANGELOG.md"), "utf8"),
+				pkg.manifest.version,
+			);
+			if (!notes) {
+				throw new Error(`${pkg.dir}/CHANGELOG.md has no "## [${pkg.manifest.version}]" section`);
+			}
+			// A missing Release goes on the commit that set the version, which may be older.
+			const commit = pkg.action === "publish" ? sha : versionCommit(pkg, { root, run });
+			if (!commit) throw new Error("no commit sets this version; create the Release by hand");
+			writeFileSync(join(out, `${file}.md`), `${notes}\n`);
+			releases[tag] = { commit, notes: `${file}.md` };
+			if (pkg.action === "publish") publish.push(item);
 		} catch (error) {
-			record("failed", error.message);
+			publish.push({ ...item, error: error.message });
 		}
 	}
-	return { ok: failed.size === 0, results, expected };
+	return { publish, published, releases };
 }
 
 /** What an app would get: the version installs, and npm holds valid provenance for it. */

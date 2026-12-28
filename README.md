@@ -23,9 +23,10 @@ only when the app's own tests pass.
 ## Changing a package
 
 1. Change `packages/<name>/`, bump its `version` and add a `## [<version>]` section to its
-   `CHANGELOG.md`. `Version bump` fails a pull request that ships a change without both.
-2. Merge. CI publishes to npm with provenance, tags `<name>@<version>`, creates the Release
-   and checks the version installs. There is no publish command to run.
+   `CHANGELOG.md`. `Version bump` fails a pull request that ships a change without both,
+   or sets a version that is not higher than every one on npm.
+2. Merge. CI publishes to npm with provenance, checks the version installs, then tags
+   `<name>@<version>` and creates the Release. There is no publish command to run.
 
 ```bash
 pnpm install
@@ -42,9 +43,11 @@ pnpm release:plan   # what a merge of this tree would publish
 
 | Step | Where |
 | --- | --- |
-| Decide per package, build, test, pack | `release.yml` job `build`, no credentials |
-| Publish by npm trusted publishing (no token), tag, Release | job `publish`, environment `npm`, main only |
+| Decide per package, prepare the notes | `release.yml` job `plan`, no install |
+| Build, test, pack | job `build`, nothing to publish or write with |
+| Publish by npm trusted publishing (no token) | job `publish`, environment `npm`, `id-token` only |
 | Install from npm and verify provenance and signatures | job `verify` |
+| Tag and GitHub Release, for what verified | job `release`, `contents: write` |
 
 One package failing does not stop the others; the run ends red and names it. Running the
 workflow again is safe: published versions are skipped, and a missing tag or Release is made.

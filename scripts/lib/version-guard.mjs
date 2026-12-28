@@ -38,13 +38,14 @@ export function isShippedPath(path, manifest = {}) {
 
 /**
  * @param changedFiles repository-relative paths, renames as a delete plus an add
- * @param packages `{ dir, base, head, changelog }`; `base` is null for a new package and
- *   `head` null for a removed one
+ * @param packages `{ dir, base, head, changelog, published }`; `base` is null for a new
+ *   package and `head` null for a removed one. `published` is every version npm has of a
+ *   package whose version this pull request sets, or null when npm has none.
  * @returns `{ ok, results: [{ name, status: "ok" | "unchanged" | "error", message }] }`
  */
 export function guard({ changedFiles, packages }) {
 	const results = [];
-	for (const { dir, base, head, changelog } of packages) {
+	for (const { dir, base, head, changelog, published } of packages) {
 		if (!head || head.private) continue;
 		const name = head.name;
 		const prefix = `${dir}/`;
@@ -66,6 +67,11 @@ export function guard({ changedFiles, packages }) {
 			...touched,
 			...(reshaped.length ? [`package.json (${reshaped.join(", ")})`] : []),
 		];
+		// Merging publishes a new version, so it has to be above all of them, not just above main's.
+		const highest = (isNew || bumped ? (published ?? []) : [])
+			.filter((v) => parseVersion(v))
+			.sort(compareVersions)
+			.at(-1);
 		if (!parseVersion(head.version)) {
 			fail(`version "${head.version}" is not x.y.z`);
 		} else if (!isNew && !bumped) {
@@ -79,6 +85,8 @@ export function guard({ changedFiles, packages }) {
 			compareVersions(head.version, base.version) < 0
 		) {
 			fail(`version went down, ${base.version} to ${head.version}`);
+		} else if (highest && compareVersions(head.version, highest) <= 0) {
+			fail(`${head.version} is not higher than ${highest}, the highest version on npm`);
 		} else if (!changelogSection(changelog ?? "", head.version)) {
 			fail(`${dir}/CHANGELOG.md has no "## [${head.version}]" section with text in it`);
 		} else {
@@ -90,6 +98,16 @@ export function guard({ changedFiles, packages }) {
 		}
 	}
 	return { ok: results.every((r) => r.status !== "error"), results };
+}
+
+/** Adds npm's versions to each package whose version differs from the base's. */
+export function withPublished(packages, versionsOf) {
+	return packages.map((pkg) => {
+		const { base, head } = pkg;
+		const set =
+			head && !head.private && (base?.version !== head.version || base.name !== head.name);
+		return set ? { ...pkg, published: versionsOf(head.name) } : pkg;
+	});
 }
 
 /** Reads the two sides of a pull request out of git. `git` runs a git command, returns stdout. */

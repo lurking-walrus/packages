@@ -1,14 +1,19 @@
 name: Release
 
 # On a merge to main, publishes every package whose version is new on npm, by npm Trusted
-# Publishing (OIDC, no NPM_TOKEN) with provenance, tags `<name>@<version>`, creates the
-# GitHub Release from that package's CHANGELOG section, then checks each version installs
-# with valid provenance. No human step. One package failing does not stop the others; the
+# Publishing (OIDC, no NPM_TOKEN) with provenance, checks each version installs with valid
+# provenance, then tags `<name>@<version>` and creates the GitHub Release from that package's
+# CHANGELOG section. No human step. One package failing does not stop the others; the
 # run still ends red. The logic is scripts/lib/release.mjs, with tests.
 #
-# Three jobs on purpose: `build` runs dependencies' and packages' code and holds no
-# credentials; `publish` holds them and runs only this repository's release script and npm;
-# `verify` installs what was published and holds nothing that can write.
+# The jobs are split so that no code from a dependency runs next to a right to publish or write.
+# Each does only what is still missing, so a later run finishes an earlier one.
+#   plan     reads what is released and prepares the notes. Installs nothing.
+#   build    installs, tests and packs. No write permission, no id-token.
+#   publish  holds id-token. Checks each tarball's hash, name and version and publishes it.
+#            No checkout, no install, no script from this repository.
+#   verify   installs each version and checks its provenance. No write permission.
+#   release  holds contents: write. Tags and creates the GitHub Releases. No checkout.
 #
 # A package npm has never seen needs the owner once: docs/FIRST-PUBLISH.md. Its trusted
 # publisher names this file (release.yml) and the `npm` environment, which
@@ -28,14 +33,49 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
-  build:
-    name: Build packages due for release
+  plan:
+    name: Check what is released
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      publish: ${{ steps.plan.outputs.publish }}
+      published: ${{ steps.plan.outputs.published }}
+      releases: ${{ steps.plan.outputs.releases }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # to find the commit a missing Release should point at
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Work out what is due
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release.mjs prepare --out release-notes
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: release-notes/
+          if-no-files-found: ignore
+          overwrite: true # so "Re-run all jobs" works
+
+  build:
+    name: Build packages due for release
+    needs: plan
+    if: needs.plan.outputs.publish != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      built: ${{ steps.build.outputs.built }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -46,7 +86,9 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
-      - run: node scripts/release.mjs build --out release-artifacts
+      - name: Build, test and pack
+        id: build
+        run: node scripts/release.mjs build --out release-artifacts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-artifacts
@@ -55,24 +97,20 @@ jobs:
           retention-days: 7
           overwrite: true
 
+  # The only job that can publish. Keep it free of checkouts, installs and repository scripts.
   publish:
     name: Publish to npm
-    needs: build
+    needs: [plan, build]
     runs-on: ubuntu-latest
     environment: npm
     permissions:
-      contents: write # tags and GitHub Releases
       id-token: write # npm trusted publishing
     outputs:
-      expected: ${{ steps.publish.outputs.expected }}
+      published: ${{ steps.publish.outputs.published }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0 # to find the commit a missing Release should point at
-          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version-file: .nvmrc
+          node-version: 24
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - name: Install an npm that supports trusted publishing
@@ -81,18 +119,82 @@ jobs:
         with:
           name: release-artifacts
           path: release-artifacts
-      - name: Publish, tag and release
+      - name: Publish each package
         id: publish
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/release.mjs publish --out release-artifacts
+          ITEMS: ${{ needs.plan.outputs.publish }}
+          BUILT: ${{ needs.build.outputs.built }}
+        shell: node {0}
+        run: |
+          const { execFileSync } = require("node:child_process");
+          const { createHash } = require("node:crypto");
+          const { appendFileSync, readFileSync } = require("node:fs");
+
+          const npm = (...args) =>
+            execFileSync("npm", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+          const onNpm = (tag) => {
+            try {
+              return npm("view", tag, "version").trim() !== "";
+            } catch (error) {
+              // Only npm's own "no such version" means "not there"; an outage must not look new.
+              if (/E404/.test(`${error.stderr}`)) return false;
+              throw error;
+            }
+          };
+
+          const built = JSON.parse(process.env.BUILT || "{}");
+          const published = [];
+          const failed = new Set();
+          const rows = [];
+          for (const { tag, name, needs, file, error } of JSON.parse(process.env.ITEMS)) {
+            try {
+              if (error) throw new Error(error);
+              const blocker = needs.find((dep) => failed.has(dep));
+              if (blocker) throw new Error(`not published because ${blocker}, which it depends on, failed`);
+              // Re-running only this job repeats the list, including what it already published.
+              if (!onNpm(tag)) {
+                if (!built[tag]) throw new Error("the build job produced nothing for it");
+                const tarball = `./release-artifacts/${file}`;
+                const sha256 = createHash("sha256").update(readFileSync(tarball)).digest("hex");
+                if (sha256 !== built[tag]) throw new Error("the tarball is not the one the build packed");
+                // The name and version come from the plan job, which ran no dependency code, and are
+                // compared with what npm itself reads from the tarball.
+                const args = ["publish", tarball, "--access", "public", "--ignore-scripts"];
+                const report = JSON.parse(npm(...args, "--dry-run", "--json"));
+                const { id } = report.id ? report : Object.values(report)[0];
+                if (id !== tag) throw new Error(`the tarball is ${id}, not ${tag}`);
+                npm(...args, "--provenance");
+              }
+              published.push(tag);
+              rows.push(`| ${tag} | published |`);
+              console.log(`${tag}: published`);
+            } catch (caught) {
+              failed.add(name);
+              const reason = `${caught.stderr || caught.message}`.trim();
+              rows.push(`| ${tag} | failed: ${reason.split("\n")[0]} |`);
+              console.log(`::error::${tag}: ${reason.replaceAll("%", "%25").replaceAll("\n", "%0A")}`);
+            }
+          }
+          // Written even when something failed, so the others are still verified and released.
+          appendFileSync(process.env.GITHUB_OUTPUT, `published=${published.join(" ")}\n`);
+          appendFileSync(
+            process.env.GITHUB_STEP_SUMMARY,
+            `### Publish\n\n| Package | Result |\n| --- | --- |\n${rows.join("\n")}\n`,
+          );
+          if (failed.size) process.exitCode = 1;
 
   verify:
     name: Verify published packages
-    needs: publish
-    # Also after a partial failure: what did publish is still checked.
-    if: ${{ !cancelled() && needs.publish.outputs.expected != '' }}
+    needs: [plan, publish]
+    # Also after a partial failure, and when publish was skipped: what is on npm is checked.
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' &&
+      (needs.plan.outputs.published != '' || needs.publish.outputs.published != '') }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      verified: ${{ steps.verify.outputs.verified }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -103,9 +205,61 @@ jobs:
           package-manager-cache: false
       - run: npm install -g npm@11.21.3
       - name: Each version installs from npm with valid provenance
+        id: verify
         env:
-          EXPECTED: ${{ needs.publish.outputs.expected }}
+          ALREADY: ${{ needs.plan.outputs.published }}
+          NOW: ${{ needs.publish.outputs.published }}
         run: |
           set -euo pipefail
-          read -ra tags <<<"$EXPECTED"
+          read -ra tags <<<"$(echo "$ALREADY $NOW" | tr ' ' '\n' | sort -u | tr '\n' ' ')"
           node scripts/release.mjs verify "${tags[@]}"
+
+  # Only for what npm has and verify passed, so a failed publish never leaves a tag behind.
+  release:
+    name: Tag and create the GitHub Releases
+    needs: [plan, verify]
+    if: ${{ !cancelled() && needs.verify.outputs.verified != '' && needs.plan.outputs.releases != '{}' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # tags and GitHub Releases
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: release-notes
+      - name: Tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASES: ${{ needs.plan.outputs.releases }}
+          VERIFIED: ${{ needs.verify.outputs.verified }}
+        shell: node {0}
+        run: |
+          const { execFileSync } = require("node:child_process");
+
+          const releases = JSON.parse(process.env.RELEASES);
+          for (const tag of process.env.VERIFIED.split(" ")) {
+            const release = releases[tag];
+            if (!release) continue; // already has its Release
+            try {
+              execFileSync(
+                "gh",
+                [
+                  "release",
+                  "create",
+                  tag,
+                  "--repo",
+                  process.env.GITHUB_REPOSITORY,
+                  "--target",
+                  release.commit,
+                  "--title",
+                  tag,
+                  "--notes-file",
+                  `release-notes/${release.notes}`,
+                ],
+                { stdio: "inherit" },
+              );
+            } catch {
+              console.log(`::error::${tag}: could not create the Release; the next run tries again.`);
+              process.exitCode = 1;
+            }
+          }

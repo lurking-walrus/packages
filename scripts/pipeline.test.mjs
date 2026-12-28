@@ -1,7 +1,7 @@
 // A throwaway package, taken through the guard, the checks and a dry-run release in a
 // temporary repository. npm's registry and GitHub are stood in for; nothing is published.
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,11 +14,11 @@ import {
 	buildReleases,
 	decide,
 	exec,
-	publishReleases,
+	prepare,
 	tarballName,
 	verifyPublished,
 } from "./lib/release.mjs";
-import { collect, guard, isShippedPath } from "./lib/version-guard.mjs";
+import { collect, guard, isShippedPath, withPublished } from "./lib/version-guard.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 let root;
@@ -148,6 +148,29 @@ describe("version guard", () => {
 		expect(statuses()["@kornorg/three"]).toBe("error");
 	});
 
+	it("wants a version above every one npm has, package by package", () => {
+		for (const dir of ["one", "two"]) {
+			write(`packages/${dir}/package.json`, manifest(dir, { version: "0.2.0" }));
+			write(`packages/${dir}/CHANGELOG.md`, "## [0.2.0]\n\nMore.\n");
+		}
+		commit("bump both");
+		const npm = { "@kornorg/one": ["0.1.0", "0.10.0"], "@kornorg/two": ["0.1.0"] };
+		const { changedFiles, packages } = collect({ git, baseRef: "main" });
+		const results = guard({
+			changedFiles,
+			packages: withPublished(packages, (name) => npm[name]),
+		}).results;
+		expect(results.map((r) => r.status)).toEqual(["error", "ok"]);
+		expect(results[0].message).toContain("not higher than 0.10.0");
+		for (const [versions, status] of [
+			[["0.2.0"], "error"],
+			[null, "ok"],
+		]) {
+			const again = guard({ changedFiles, packages: withPublished(packages, () => versions) });
+			expect(again.results[0].status).toBe(status);
+		}
+	});
+
 	it("counts whatever `files` ships", () => {
 		expect(isShippedPath("templates/a.txt", { files: ["dist", "templates"] })).toBe(true);
 		expect(isShippedPath("src/__fixtures__/a.ts")).toBe(false);
@@ -218,11 +241,76 @@ describe("manifest rules", () => {
 	});
 });
 
+// The publish and release jobs run scripts written in the workflow itself; these run them.
+const workflowScript = (step) => {
+	const yaml = readFileSync(join(repo, ".github/workflows/release.yml"), "utf8");
+	const from = yaml.indexOf("run: |\n", yaml.indexOf(`- name: ${step}\n`)) + "run: |\n".length;
+	const lines = [];
+	for (const line of yaml.slice(from).split("\n")) {
+		if (line && !line.startsWith(" ".repeat(10))) break;
+		lines.push(line.slice(10));
+	}
+	return lines.join("\n");
+};
+
+// Stands in for npm and gh on PATH: records each call, fails those matching FAIL, finds
+// nothing on the registry, and passes only `publish --dry-run` to the real npm.
+const stub = `#!/usr/bin/env node
+const { appendFileSync } = require("node:fs");
+const { spawnSync } = require("node:child_process");
+const args = process.argv.slice(2);
+appendFileSync(process.env.CALLS, \`\${require("node:path").basename(process.argv[1])} \${args.join(" ")}\\n\`);
+if (process.env.FAIL && args.join(" ").includes(process.env.FAIL)) {
+	process.stderr.write("ENEEDAUTH");
+	process.exit(1);
+}
+if (args[0] === "view") {
+	process.stderr.write("E404");
+	process.exit(1);
+}
+if (args.includes("--dry-run")) {
+	const env = { ...process.env, PATH: process.env.REAL_PATH };
+	process.exit(spawnSync("npm", args, { stdio: "inherit", env }).status);
+}
+`;
+
+const runStep = (step, env) => {
+	for (const name of ["npm", "gh"]) {
+		write(`bin/${name}`, stub);
+		chmodSync(join(root, "bin", name), 0o755);
+	}
+	write("step.cjs", workflowScript(step));
+	write("calls", "");
+	write("output", "");
+	const result = spawnSync(process.execPath, [join(root, "step.cjs")], {
+		cwd: root,
+		encoding: "utf8",
+		env: {
+			...process.env,
+			PATH: `${join(root, "bin")}:${process.env.PATH}`,
+			REAL_PATH: process.env.PATH,
+			// An empty user config: no token of whoever runs the tests is ever read.
+			npm_config_userconfig: join(root, "npmrc"),
+			CALLS: join(root, "calls"),
+			GITHUB_OUTPUT: join(root, "output"),
+			GITHUB_STEP_SUMMARY: join(root, "summary"),
+			GITHUB_REPOSITORY: "lurking-walrus/packages",
+			...env,
+		},
+	});
+	const read = (file) => readFileSync(join(root, file), "utf8").trim();
+	return {
+		code: result.status,
+		log: result.stdout,
+		calls: read("calls").split("\n").filter(Boolean),
+		output: read("output"),
+	};
+};
+
 describe("release", () => {
-	// npm view and gh are faked; pnpm and `npm publish --dry-run` are real.
-	const fake = ({ npm = {}, releases = [], calls = [], failPublish = [] } = {}) => {
+	// npm view and gh are faked; pnpm is real.
+	const fake = ({ npm = {}, releases = [] } = {}) => {
 		return (command, args, options) => {
-			calls.push([command, ...args].join(" "));
 			if (command === "npm" && args[0] === "view") {
 				const versions = npm[args[1]];
 				if (versions === "down") return { code: 1, stdout: "", stderr: "E500" };
@@ -231,52 +319,62 @@ describe("release", () => {
 					: { code: 1, stdout: "", stderr: "npm error code E404" };
 			}
 			if (command === "gh") {
-				const found = args[1] !== "view" || releases.includes(args[2]);
+				const found = releases.includes(args[2]);
 				return { code: found ? 0 : 1, stdout: "", stderr: found ? "" : "release not found" };
 			}
 			if (command === "git") return { code: 0, stdout: "abc123\n", stderr: "" };
-			if (command === "npm" && failPublish.some((n) => args[1].includes(n))) {
-				return { code: 1, stdout: "", stderr: "ENEEDAUTH" };
-			}
-			if (command === "npm" && !args.includes("--dry-run"))
-				return { code: 0, stdout: "", stderr: "" };
-			// An empty user config: no token of whoever runs the tests is ever read.
-			const env = { ...process.env, npm_config_userconfig: join(root, "npmrc") };
-			return exec(command, args, { ...options, env });
+			return exec(command, args, options);
 		};
 	};
-	const release = (run, options = {}) => {
-		const out = join(root, "out");
-		const built = buildReleases({ root, out, run, log: () => {} });
-		return publishReleases({ root, out, run, built, sha: "head", log: () => {}, ...options });
-	};
-	const byTag = (result) => Object.fromEntries(result.results.map((r) => [r.tag, r.status]));
+	const prepared = (run) => prepare({ root, out: join(root, "release-notes"), sha: "head", run });
+	const packed = (run) =>
+		Object.fromEntries(
+			Object.entries(
+				buildReleases({ root, out: join(root, "release-artifacts"), run, log: () => {} }),
+			).map(([tag, result]) => [tag, result.sha256]),
+		);
+	const publish = (items, built, env) =>
+		runStep("Publish each package", {
+			ITEMS: JSON.stringify(items),
+			BUILT: JSON.stringify(built),
+			...env,
+		});
 
-	it("dry-runs a new version of the throwaway package", () => {
+	it("publishes the packed tarball with provenance, after a real dry run", () => {
 		addPackage("one");
-		const calls = [];
-		const result = release(fake({ npm: { "@kornorg/one": ["0.0.0"] }, calls }), { dryRun: true });
-		expect(byTag(result)).toEqual({ "@kornorg/one@0.1.0": "would publish" });
-		expect(result.ok).toBe(true);
-		expect(calls.filter((c) => c.startsWith("npm publish"))).toEqual([
+		const run = fake({ npm: { "@kornorg/one": ["0.0.0"] } });
+		const { publish: items, releases } = prepared(run);
+		expect(releases["@kornorg/one@0.1.0"]).toEqual({
+			commit: "head",
+			notes: "kornorg-one-0.1.0.tgz.md",
+		});
+		const result = publish(items, packed(run));
+		expect(result.log).toContain("@kornorg/one@0.1.0: published");
+		expect(result.output).toBe("published=@kornorg/one@0.1.0");
+		expect(result.code).toBe(0);
+		const sent = result.calls.filter((c) => c.startsWith("npm publish"));
+		expect(sent).toEqual([
 			expect.stringContaining("--dry-run"),
+			expect.stringContaining("--provenance"),
 		]);
-		expect(calls.some((c) => c.startsWith("gh"))).toBe(false);
+		expect(sent.every((c) => c.includes("--ignore-scripts"))).toBe(true);
 	});
 
-	it("publishes with provenance, then releases under <name>@<version>", () => {
+	it("refuses a tarball the build did not report, or one that is another version", () => {
 		addPackage("one");
-		const calls = [];
-		const result = release(fake({ npm: { "@kornorg/one": ["0.0.0"] }, calls }));
-		expect(result.expected).toEqual(["@kornorg/one@0.1.0"]);
-		const publish = calls.findIndex(
-			(c) => c.startsWith("npm publish") && c.endsWith("--provenance"),
-		);
-		const create = calls.findIndex((c) =>
-			c.startsWith("gh release create @kornorg/one@0.1.0 --target head"),
-		);
-		expect(publish).toBeGreaterThan(-1);
-		expect(create).toBeGreaterThan(publish);
+		const run = fake({ npm: { "@kornorg/one": ["0.0.0"] } });
+		const [item] = prepared(run).publish;
+		const built = packed(run);
+		const swapped = publish([item], { [item.tag]: "0".repeat(64) });
+		expect(swapped.log).toContain("not the one the build packed");
+		const tag = "@kornorg/one@0.2.0";
+		const renamed = publish([{ ...item, tag }], { [tag]: built[item.tag] });
+		expect(renamed.log).toContain("the tarball is @kornorg/one@0.1.0, not @kornorg/one@0.2.0");
+		for (const result of [swapped, renamed]) {
+			expect(result.code).toBe(1);
+			expect(result.output).toBe("published=");
+			expect(result.calls.some((c) => c.includes("--provenance"))).toBe(false);
+		}
 	});
 
 	it("keeps one failure to its own package, and blocks only its dependents", () => {
@@ -284,45 +382,73 @@ describe("release", () => {
 		addPackage("two", { dependencies: { "@kornorg/one": "workspace:*" } });
 		addPackage("three");
 		addPackage("four");
-		const calls = [];
-		const result = release(
-			fake({
-				npm: { "@kornorg/one": ["0.0.0"], "@kornorg/two": ["0.0.0"], "@kornorg/three": ["0.0.0"] },
-				failPublish: ["kornorg-one"],
-				calls,
-			}),
-		);
-		expect(byTag(result)).toEqual({
-			"@kornorg/four@0.1.0": "failed",
-			"@kornorg/one@0.1.0": "failed",
-			"@kornorg/two@0.1.0": "failed",
-			"@kornorg/three@0.1.0": "published",
+		const run = fake({
+			npm: { "@kornorg/one": ["0.0.0"], "@kornorg/two": ["0.0.0"], "@kornorg/three": ["0.0.0"] },
 		});
-		expect(result.results.find((r) => r.tag.includes("four")).message).toContain("first-publish");
-		expect(result.ok).toBe(false);
-		expect(result.expected).toEqual(["@kornorg/three@0.1.0"]);
-		expect(calls.filter((c) => c.startsWith("gh release create"))).toHaveLength(1);
+		const { publish: items } = prepared(run);
+		const result = publish(items, packed(run), { FAIL: "kornorg-one" });
+		expect(result.output).toBe("published=@kornorg/three@0.1.0");
+		expect(result.log).toContain("first-publish");
+		expect(result.log).toContain("which it depends on");
+		expect(result.code).toBe(1);
 	});
 
-	it("can be run again: skips what is released and completes what is not", () => {
+	it("can be run again: publishes nothing twice and releases only what is missing", () => {
 		addPackage("one");
 		addPackage("two");
-		const calls = [];
 		const npm = { "@kornorg/one": ["0.1.0"], "@kornorg/two": ["0.1.0"] };
-		const result = release(fake({ npm, releases: ["@kornorg/one@0.1.0"], calls }));
-		expect(byTag(result)).toEqual({
-			"@kornorg/one@0.1.0": "unchanged",
-			"@kornorg/two@0.1.0": "released",
+		const due = prepared(fake({ npm, releases: ["@kornorg/one@0.1.0"] }));
+		expect(due.publish).toEqual([]);
+		expect(due.published).toEqual(["@kornorg/one@0.1.0", "@kornorg/two@0.1.0"]);
+		expect(Object.keys(due.releases)).toEqual(["@kornorg/two@0.1.0"]);
+		const result = runStep("Tag and release", {
+			RELEASES: JSON.stringify(due.releases),
+			VERIFIED: due.published.join(" "),
 		});
-		expect(calls.some((c) => c.startsWith("npm publish"))).toBe(false);
-		expect(calls).toContainEqual(
-			expect.stringContaining("gh release create @kornorg/two@0.1.0 --target abc123"),
+		expect(result.calls).toEqual([
+			"gh release create @kornorg/two@0.1.0 --repo lurking-walrus/packages --target abc123 " +
+				"--title @kornorg/two@0.1.0 --notes-file release-notes/kornorg-two-0.1.0.tgz.md",
+		]);
+	});
+
+	it("releases the others when one Release fails", () => {
+		const releases = { a: { commit: "1", notes: "a.md" }, b: { commit: "2", notes: "b.md" } };
+		const result = runStep("Tag and release", {
+			RELEASES: JSON.stringify(releases),
+			VERIFIED: "a b",
+			FAIL: "create a",
+		});
+		expect(result.code).toBe(1);
+		expect(result.calls).toHaveLength(2);
+	});
+
+	it("publishes nothing without changelog notes", () => {
+		addPackage("one");
+		write("packages/one/CHANGELOG.md", "# Changelog\n");
+		const [item] = prepared(fake({ npm: { "@kornorg/one": ["0.0.0"] } })).publish;
+		expect(item.error).toContain("CHANGELOG.md");
+	});
+
+	it("gives only the publish job an id-token, and only the release job write access", () => {
+		const yaml = readFileSync(join(repo, ".github/workflows/release.yml"), "utf8");
+		const jobs = Object.fromEntries(
+			yaml
+				.slice(yaml.indexOf("\njobs:\n"))
+				.split(/\n {2}(?=[a-z]+:\n)/)
+				.slice(1)
+				.map((job) => [job.slice(0, job.indexOf(":")), job]),
 		);
+		const holding = (right) => Object.keys(jobs).filter((name) => jobs[name].includes(right));
+		expect(holding("id-token: write")).toEqual(["publish"]);
+		expect(holding("contents: write")).toEqual(["release"]);
+		for (const name of ["publish", "release"]) {
+			expect(jobs[name]).not.toMatch(/actions\/checkout|pnpm |node scripts/);
+		}
 	});
 
 	it("never reads a registry error as unpublished, or moves latest backwards", () => {
 		addPackage("one");
-		expect(release(fake({ npm: { "@kornorg/one": "down" } })).results[0].message).toContain(
+		expect(prepared(fake({ npm: { "@kornorg/one": "down" } })).publish[0].error).toContain(
 			"npm view",
 		);
 		expect(decide(manifest("one"), ["0.2.0"]).action).toBe("refused");
