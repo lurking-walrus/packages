@@ -10,7 +10,11 @@ import { assertClientIpSource, type ClientIpSource, clientIp } from "./ip";
 import { createSupportSchema, SUPPORT_CATEGORIES, type SupportInput } from "./schema";
 import type { SupportStore } from "./store";
 
-export type SupportResult = { ok: true } | { ok: false; error: string };
+/**
+ * `ok` means the request was taken. `emailed` says whether the email to the support inbox left:
+ * when it is false, the stored row is the only copy.
+ */
+export type SupportResult = { ok: true; emailed: boolean } | { ok: false; error: string };
 
 export type SupportRateLimit = { max: number; windowMs: number };
 
@@ -74,7 +78,7 @@ export function createSupportHandler(options: SupportHandlerOptions) {
 		const email = parsed.data.email.toLowerCase();
 
 		// Honeypot: pretend it worked, so the bot learns nothing.
-		if (website) return { ok: true };
+		if (website) return { ok: true, emailed: true };
 
 		const ip = clientIp(request.headers, options.clientIp);
 		if (!ip) {
@@ -111,7 +115,8 @@ export function createSupportHandler(options: SupportHandlerOptions) {
 			return { ok: false, error: "We can't take messages right now — please try again." };
 		}
 
-		// The request is stored, so a mail failure must not tell the sender it was lost.
+		// The request is stored, so a mail failure is not `ok: false`: `emailed` reports it.
+		let emailed = false;
 		try {
 			const sent = await options.mailer.sendEmail({
 				to: options.supportEmail,
@@ -122,12 +127,13 @@ export function createSupportHandler(options: SupportHandlerOptions) {
 					{ type: "paragraph", text: `From: ${name} (${email})\nCategory: ${category}` },
 				],
 			});
-			if (sent.status !== "sent") {
+			emailed = sent.status === "sent";
+			if (!emailed) {
 				options.onError?.("email", new Error(`Support email ${sent.status}.`));
 			}
 		} catch (error) {
 			options.onError?.("email", error);
 		}
-		return { ok: true };
+		return { ok: true, emailed };
 	};
 }
