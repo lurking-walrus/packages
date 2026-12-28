@@ -4,6 +4,16 @@ All notable changes to `@kornorg/email` are recorded here, newest first. The for
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0]
+
+### Added
+
+- The support handler's successful result has `emailed`: `true` when the email to the support
+  inbox left, `false` when it failed or was suppressed. Before, both answered `{ ok: true }`.
+  `ok` and the stored row are as before. Show a person "sent" only when `emailed` is true
+  (README, "What to tell the person"). A test that expects exactly `{ ok: true }` needs
+  `emailed` added.
+
 ## [0.1.1]
 
 ### Fixed

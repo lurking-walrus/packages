@@ -1,6 +1,6 @@
 {
   "name": "@kornorg/email",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Email for Lurking Walrus Next.js apps: SES sending, templates, one-click unsubscribe, bounce and complaint handling, and the support form's server side.",
   "license": "Apache-2.0",
   "repository": {

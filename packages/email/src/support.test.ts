@@ -37,7 +37,7 @@ afterEach(() => {
 describe("support handler", () => {
 	it("stores the request and mails it, escaped, with the sender as reply-to", async () => {
 		const { handle, transport, store } = setup();
-		expect(await handle(valid, from("203.0.113.1"))).toEqual({ ok: true });
+		expect(await handle(valid, from("203.0.113.1"))).toEqual({ ok: true, emailed: true });
 		expect(store.rows[0]?.email).toBe("ada@demo.dev");
 		expect(store.rows[0]?.ipHash).not.toContain("203");
 		expect(transport.sent[0]).toMatchObject({
@@ -50,7 +50,10 @@ describe("support handler", () => {
 
 	it("drops a honeypot hit silently", async () => {
 		const { handle, transport, store } = setup();
-		expect(await handle({ ...valid, website: "x" }, from("1.1.1.1"))).toEqual({ ok: true });
+		expect(await handle({ ...valid, website: "x" }, from("1.1.1.1"))).toEqual({
+			ok: true,
+			emailed: true,
+		});
 		expect([store.rows.length, transport.sent.length]).toEqual([0, 0]);
 	});
 
@@ -143,8 +146,19 @@ describe("support handler", () => {
 				},
 			},
 		});
-		expect(await handle(valid, from("1.1.1.1"))).toEqual({ ok: true });
+		expect(await handle(valid, from("1.1.1.1"))).toEqual({ ok: true, emailed: false });
 		expect(store.rows).toHaveLength(1);
 		expect(onError).toHaveBeenCalledWith("email", expect.any(Error));
+	});
+
+	it("says the email did not leave when it is suppressed", async () => {
+		const { handle, store } = setup({
+			mailer: {
+				delivers: true,
+				sendEmail: async () => ({ status: "suppressed", reason: "bounce" }),
+			},
+		});
+		expect(await handle(valid, from("1.1.1.1"))).toEqual({ ok: true, emailed: false });
+		expect(store.rows).toHaveLength(1);
 	});
 });

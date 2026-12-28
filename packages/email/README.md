@@ -184,6 +184,17 @@ export const submitSupportRequest = actionClient
 	.action(async ({ parsedInput }) => handle(parsedInput, { headers: await headers() }));
 ```
 
+#### What to tell the person
+
+| Result | Show |
+| --- | --- |
+| `{ ok: true, emailed: true }` | The message was sent. |
+| `{ ok: true, emailed: false }` | Not that it was sent. Say the message was saved but the email to support did not go out, and give another way to reach you, such as your support address. |
+| `{ ok: false, error }` | `error`, with the form still filled in so they can try again. |
+
+With `emailed: false` the `support_request` row is the only copy, so read that table or alert on
+`onError("email", ...)`. A honeypot hit answers `emailed: true`, so a bot learns nothing.
+
 Defaults: 5 requests per address of the client and 3 per email address each hour. Other
 categories: `categories` here and `createSupportSchema` in the form.
 
