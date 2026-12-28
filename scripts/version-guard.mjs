@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Fails a pull request that changes what a package ships without a version bump and a
-// changelog entry in that package. Run: node scripts/version-guard.mjs <base-ref>
+// changelog entry in that package, or sets a version that is not above all of npm's. Run: node scripts/version-guard.mjs <base-ref>
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
-import { collect, guard } from "./lib/version-guard.mjs";
+import { publishedVersions } from "./lib/release.mjs";
+import { collect, guard, withPublished } from "./lib/version-guard.mjs";
 
 const baseRef = process.argv[2] ?? "origin/main";
 const git = (args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -15,7 +16,11 @@ if (process.env.PR_AUTHOR === "dependabot[bot]") {
 	process.exit(0);
 }
 
-const { ok, results } = guard(collect({ git, baseRef }));
+const { changedFiles, packages } = collect({ git, baseRef });
+const { ok, results } = guard({
+	changedFiles,
+	packages: withPublished(packages, (name) => publishedVersions(name)),
+});
 for (const r of results) {
 	console.log(`${r.status === "error" ? "::error::" : ""}${r.name}: ${r.message}`);
 }

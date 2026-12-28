@@ -25,7 +25,8 @@ or secret, and never name a private repository or app; tests use placeholders.
   at once), minor for a new option or export, major for anything an app must change.
 - `release.yml`'s file name and the `npm` environment are part of each package's trusted
   publisher on npm. Renaming either stops every release.
-- Never install or run package code in the `publish` job.
+- Never install or run package code in the `publish` job: it holds `id-token: write` and
+  nothing else, with no checkout and no script from this repository. Only `release` writes.
 
 CI comes from the reusable workflows in `lurking-walrus/gh-automation`, pinned by SHA, on
 GitHub-hosted runners (public repository). Third-party actions are pinned by SHA.
