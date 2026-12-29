@@ -1,9 +1,13 @@
 packages:
   - "packages/*"
 
-ignoredBuiltDependencies:
-  - sharp
-  - unrs-resolver
+# Which dependencies may run install/build scripts. None may: under pnpm 10 none
+# did either. A dependency with a build script that is not listed here fails the
+# install, so add new ones as `false` unless the script is really needed.
+allowBuilds:
+  esbuild: false
+  sharp: false
+  unrs-resolver: false
 
 # Supply chain: wait three days before taking a new release (our own excepted), refuse
 # dependencies pulled from git or a URL, and refuse a release published with weaker proof of
@@ -13,3 +17,9 @@ minimumReleaseAgeExclude:
   - "@kornorg/*"
 blockExoticSubdeps: true
 trustPolicy: no-downgrade
+
+# pnpm 11+ reads overrides only from this file, no longer from package.json.
+overrides:
+  esbuild: 0.28.1
+  vite: 8.1.7
+  postcss: 8.5.26
