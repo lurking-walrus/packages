@@ -67,6 +67,7 @@ export const consentConfig = defineConsent({
 | `categories[].cookies` | | Cookie name prefixes to expire on refusal |
 | `version` | `1` | Bump to ask everyone again |
 | `cookieName` | `consent` | |
+| `storage` | `"cookie"` | `"localStorage"`, for a notice only: see below |
 | `maxAgeDays` | `180` | |
 | `domain` | host only | Share one choice across subdomains |
 | `legacy` | | What the app's previous banner stored |
@@ -102,6 +103,10 @@ import { ConsentBanner, ConsentProvider, ConsentScript, ConsentSettings } from "
 - The server renders neither banner nor scripts; both appear after hydration, so static pages
   stay static. The bottom banner is fixed, so leave room under the footer.
 - The choice is a first-party cookie. Check that the app's cookie page says so.
+- A notice with no categories can set `storage: "localStorage"` instead. No cookie is then ever
+  set, which also avoids Safari's 7 day limit on cookies set by script, but the server cannot
+  tell that the notice was dismissed. An existing dismissal carries over when you switch either
+  way. With storage blocked, the notice stays dismissed for that page only.
 
 On the server, before sending anything optional:
 

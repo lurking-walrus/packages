@@ -86,3 +86,17 @@ describe("consent", () => {
 		).toThrow();
 	});
 });
+
+describe("where a choice is remembered", () => {
+	it("allows localStorage for a notice only, by type and at run time", () => {
+		expect(() => defineConsent({ storage: "localStorage" })).not.toThrow();
+		expect(() => defineConsent({ storage: "localStorage", categories: [] })).not.toThrow();
+		expect(() =>
+			// @ts-expect-error a real choice has to reach the server, so it stays in the cookie
+			defineConsent({ storage: "localStorage", categories: [{ id: "analytics" }] }),
+		).toThrow(/optional categor/);
+		expect(() =>
+			defineConsent({ storage: "cookie", categories: [{ id: "analytics" }] }),
+		).not.toThrow();
+	});
+});

@@ -24,6 +24,22 @@ function NoticeApp() {
 	);
 }
 
+/** A notice remembered in localStorage. `#local-2` is the same app asking everyone again. */
+function LocalNoticeApp({ version }: { version: number }) {
+	return (
+		<ConsentProvider
+			config={{
+				storage: "localStorage",
+				version,
+				legacy: { noticeKeys: ["cookie-notice-dismissed"] },
+			}}
+		>
+			<h1>Page</h1>
+			<ConsentBanner text={{ label: "Cookies", message: "Words.", acknowledge: "Got it" }} />
+		</ConsentProvider>
+	);
+}
+
 function App() {
 	const [terms, setTerms] = useState(location.hash === "#terms");
 	return (
@@ -62,5 +78,11 @@ function App() {
 }
 
 createRoot(document.getElementById("root") as HTMLElement).render(
-	location.hash === "#notice" ? <NoticeApp /> : <App />,
+	location.hash === "#notice" ? (
+		<NoticeApp />
+	) : location.hash.startsWith("#local") ? (
+		<LocalNoticeApp version={location.hash === "#local-2" ? 2 : 1} />
+	) : (
+		<App />
+	),
 );
