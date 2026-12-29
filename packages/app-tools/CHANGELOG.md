@@ -5,6 +5,17 @@ All notable changes to `@kornorg/app-tools` are recorded here, newest first. The
 [Semantic Versioning](https://semver.org/). Each section is published as that version's GitHub
 Release notes.
 
+## [0.3.0]
+
+Nothing an app must change.
+
+### Added
+
+- `@kornorg/app-tools/smoke`: `runSmoke()` and `smokeFailures()`, the production-render smoke
+  runner that apps have each copied into `scripts/render-smoke.mts`. An app keeps its list of
+  checks. A check can expect a redirect (`status`, `locationContains`, `checkCsp: false`), and
+  the server is started without `pnpm exec`.
+
 ## [0.2.0]
 
 Nothing an app must change.

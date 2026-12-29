@@ -5,6 +5,7 @@ export default defineConfig({
 		index: "src/index.ts",
 		testing: "src/testing.ts",
 		"test-db": "src/test-db.ts",
+		smoke: "src/smoke.ts",
 		cli: "src/cli.ts",
 	},
 	format: ["esm"],

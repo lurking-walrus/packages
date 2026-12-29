@@ -141,6 +141,33 @@ suffix (`-noble`, `-jammy`) and line endings. It passes when there is no image o
 reported and left alone when its version is wrong; the digest itself is never checked. A tag built
 from a variable, such as `v${{ env.VERSION }}-noble`, is not seen.
 
+## Render smoke
+
+`@kornorg/app-tools/smoke` boots the built app with `next start` and checks that each route
+server-renders its content under the strict production Content-Security-Policy. The app's
+`scripts/render-smoke.mts` keeps only its routes:
+
+```ts
+import { runSmoke, type SmokeCheck } from "@kornorg/app-tools/smoke";
+
+const CHECKS: SmokeCheck[] = [
+	{ path: "/", desc: "home", contains: ["Get started"] },
+	{
+		path: "/account",
+		desc: "signed-out redirect",
+		status: 307,
+		locationContains: "/sign-in",
+		checkCsp: false,
+	},
+];
+
+await runSmoke({ checks: CHECKS, env: { EMAIL_FROM: "noreply@render-smoke.test" } });
+```
+
+Build first (`next build`). `PORT` sets the port, `SMOKE_BASE_URL` checks a server that is
+already running, and `env` gives values the server needs to boot (what is already set wins).
+`checkCsp: false` is accepted only for a redirect, and at least one check must keep it on.
+
 ## Test databases
 
 `@kornorg/app-tools/test-db` gives a test a throwaway in-memory Postgres (PGlite) with every
