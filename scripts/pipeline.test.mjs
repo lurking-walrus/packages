@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkBoundaries, specifiers } from "./lib/boundaries.mjs";
 import { manifestProblems, untypedEntrypoints } from "./lib/conformance.mjs";
+import { entrypointProblems } from "./lib/entrypoints.mjs";
 import { commandsFor, firstPublishPlan, placeholder } from "./lib/first-publish.mjs";
 import { changelogSection, inDependencyOrder, listPackages } from "./lib/packages.mjs";
 import {
@@ -201,6 +202,41 @@ describe("boundaries", () => {
 			'import "@/db";\nimport "../../../src/app";\nimport "@kornorg/two/src/x";\nimport "left-pad";\n',
 		);
 		expect(checkBoundaries(root)).toHaveLength(4);
+	});
+});
+
+describe("entry points", () => {
+	const built = new Set([
+		"dist/index.mjs",
+		"dist/index.d.ts",
+		"dist/testing.mjs",
+		"dist/testing.d.ts",
+		"dist/smoke.mjs",
+		"dist/smoke.d.ts",
+		"package.json",
+	]);
+	const entries = { index: "src/index.ts", testing: "src/testing.ts" };
+
+	it("accepts entries that are exported and packed", () => {
+		expect(entrypointProblems(entries, manifest("a"), built)).toEqual([]);
+	});
+
+	it("refuses a built entry with no export, unless it is a bin", () => {
+		const extra = { ...entries, smoke: "src/smoke.ts" };
+		expect(entrypointProblems(extra, manifest("a"), built)).toEqual([
+			'tsdown entry "smoke" has no export or bin for ./dist/smoke.mjs',
+		]);
+		const bin = manifest("a", { bin: { a: "./dist/smoke.mjs" } });
+		expect(entrypointProblems(extra, bin, built)).toEqual([]);
+	});
+
+	it("refuses an export without types, or one the tarball lacks", () => {
+		const { exports } = manifest("a");
+		const untyped = manifest("a", {
+			exports: { ...exports, ".": { import: "./dist/index.mjs" } },
+		});
+		expect(entrypointProblems(entries, untyped, built)).toHaveLength(1);
+		expect(entrypointProblems(entries, manifest("a"), new Set(["package.json"]))).toHaveLength(4);
 	});
 });
 

@@ -43,6 +43,11 @@
       "import": "./dist/test-db.mjs",
       "default": "./dist/test-db.mjs"
     },
+    "./smoke": {
+      "types": "./dist/smoke.d.ts",
+      "import": "./dist/smoke.mjs",
+      "default": "./dist/smoke.mjs"
+    },
     "./package.json": "./package.json"
   },
   "types": "./dist/index.d.ts",
