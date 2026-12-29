@@ -8,6 +8,7 @@ import { DEFAULT_PATHS, drift, printDrift, TEMPLATE_URL } from "./cli/doctor";
 import { effectiveEnv } from "./cli/env";
 import { lockfileCheck } from "./cli/lockfile";
 import { migrate } from "./cli/migrate";
+import { playwrightCheck } from "./cli/playwright";
 import { ensureLocalDatabase } from "./cli/postgres";
 import { preflight } from "./cli/preflight";
 import { makeRedactor } from "./cli/redact";
@@ -25,6 +26,7 @@ const USAGE = `app <command>
                              FORCE_DB_MIGRATIONS=1 or --now)
   db check [--base <ref>] [--no-db]
   lockfile check [file]
+  playwright check [--fix]   workflow images match the locked @playwright/test
   doctor --drift [--template <dir|url>] [--json] [path...]`;
 
 export async function main(argv: string[], context: Context): Promise<number> {
@@ -36,7 +38,16 @@ export async function main(argv: string[], context: Context): Promise<number> {
 	const words = argv.filter(
 		(a, i) => !a.startsWith("--") && !["--base", "--template"].includes(argv[i - 1] ?? ""),
 	);
-	const known = ["--now", "--base", "--no-db", "--drift", "--template", "--json", "--help"];
+	const known = [
+		"--now",
+		"--base",
+		"--no-db",
+		"--drift",
+		"--template",
+		"--json",
+		"--fix",
+		"--help",
+	];
 	// A misspelt flag must not turn into a run without it.
 	const unknown = [...flags].find((f) => !known.includes(f));
 	if (unknown) throw new CliError(`Unknown option ${unknown}\n\n${USAGE}`);
@@ -46,7 +57,8 @@ export async function main(argv: string[], context: Context): Promise<number> {
 	}
 
 	const [first, second] = words;
-	const command = first === "db" || first === "lockfile" ? `${first} ${second}` : first;
+	const grouped = ["db", "lockfile", "playwright"].includes(first ?? "");
+	const command = grouped ? `${first} ${second}` : first;
 	switch (command) {
 		case "init": {
 			const file = path.join(context.root, SHIM_PATH);
@@ -102,6 +114,8 @@ export async function main(argv: string[], context: Context): Promise<number> {
 		case "lockfile check":
 			lockfileCheck(context, words[2]);
 			return 0;
+		case "playwright check":
+			return playwrightCheck(context, { fix: flags.has("--fix") });
 		case "doctor": {
 			if (!flags.has("--drift")) throw new CliError("Usage: app doctor --drift");
 			const paths = words.slice(1);

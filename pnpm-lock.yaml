@@ -43,6 +43,9 @@ importers:
 
   packages/app-tools:
     devDependencies:
+      '@electric-sql/pglite':
+        specifier: ^0.6.1
+        version: 0.6.1
       '@neondatabase/serverless':
         specifier: ^1.2.2
         version: 1.2.2

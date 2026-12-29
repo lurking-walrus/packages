@@ -13,7 +13,8 @@ pnpm exec app init        # writes scripts/app.mjs
 ```
 
 It belongs in `dependencies`: `createDb()` runs in the app. The app provides `drizzle-orm`, `pg`
-and `@neondatabase/serverless`.
+and `@neondatabase/serverless`, and for [test databases](#test-databases) `@electric-sql/pglite`
+and `vitest`.
 
 `scripts/app.mjs` is the only copied file. It runs the installed command, or, before
 `pnpm install`, downloads the exact version `package.json` pins with `npm pack` and runs it only if
@@ -70,6 +71,7 @@ it("is wired to app-tools", () => expect(appWiringProblems(process.cwd())).toEqu
 | `db deploy` | the same for production, only with `FORCE_DB_MIGRATIONS=1` or `--now` | `DATABASE_URL` |
 | `db check` | sequence, schema without migration, destructive SQL, full chain from empty | a scratch database it drops |
 | `lockfile check` | duplicate keys in `pnpm-lock.yaml` | nothing |
+| `playwright check [--fix]` | workflow Playwright images match the locked `@playwright/test` | workflows, with `--fix` |
 | `doctor --drift` | template files changed, behind or missing | nothing |
 
 `db check` exits 0 on success, 1 on failure and 3 when part of it was skipped. `--base <ref>`
@@ -121,6 +123,57 @@ env:
 
 Behind an HTTP proxy, add `NODE_USE_ENV_PROXY: "1"`. Without a token or without network access
 the answer is "not approved". For a run by hand: `ALLOW_DESTRUCTIVE_MIGRATIONS=0007_name`.
+
+## Playwright images
+
+A workflow pins `mcr.microsoft.com/playwright:vX.Y.Z-noble` by hand. Dependabot raises
+`@playwright/test` in the lockfile but not the image, and the suite then cannot find its browser.
+Run the check in a job that every pull request runs, so the update itself fails:
+
+```yaml
+- run: node scripts/app.mjs playwright check   # needs no pnpm install
+```
+
+On failure, `node scripts/app.mjs playwright check --fix` and commit. It reads every
+`.github/workflows/*.yml` and `*.yaml`, inputs such as `playwright-image:` included, and keeps the
+suffix (`-noble`, `-jammy`) and line endings. It passes when there is no image or no
+`@playwright/test`, and fails when the lockfile resolves two versions. A tag with `@sha256:` is
+reported and left alone when its version is wrong; the digest itself is never checked. A tag built
+from a variable, such as `v${{ env.VERSION }}-noble`, is not seen.
+
+## Test databases
+
+`@kornorg/app-tools/test-db` gives a test a throwaway in-memory Postgres (PGlite) with every
+migration applied: no server and no `DATABASE_URL`.
+
+```bash
+pnpm add --save-dev @electric-sql/pglite vitest
+```
+
+```ts
+import { setupTestDb, type TestDb } from "@kornorg/app-tools/test-db";
+import { vi } from "vitest";
+import * as schema from "@/db/schema";
+
+const testDb = vi.hoisted(() => ({ db: undefined as unknown as TestDb<typeof schema> }));
+vi.mock("@/db", () => testDb); // the code under test gets this database
+
+setupTestDb({ schema }, async (db) => {
+	testDb.db = db;
+	// seed here
+});
+```
+
+`setupTestDb` registers the hooks itself: one database for the file or `describe`, or with
+`each: true` a new one before every test, closed afterwards. The setup, seeding included, may take
+60 seconds (`timeout`), not vitest's 10. The migrations come from `database.migrations` in
+`app.config.json` (default `drizzle`) under the working directory; `migrationsFolder` overrides.
+
+`createTestDb({ schema })` returns a database directly, for a mock factory:
+
+```ts
+vi.mock("@/db", async () => ({ db: await createTestDb({ schema: await import("@/db/schema") }) }));
+```
 
 ## Settings
 
