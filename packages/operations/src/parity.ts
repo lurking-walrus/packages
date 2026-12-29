@@ -74,7 +74,12 @@ const DEFINED_NAME =
 const CODE = /\.(?:[cm]?[jt]sx?)$/;
 const ASSET = /\.(?:css|scss|svg|png|jpe?g|gif|webp|ico|json|md|sql|txt|wasm)(?:\?.*)?$/;
 const TEST = /(?:^|\/)__(?:tests|mocks)__\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
-const ROUTE = /(?:^|\/)app\/(?:.*\/)?route\.[cm]?[jt]sx?$|(?:^|\/)pages\/api\//;
+// Two patterns for a route, not one with a wildcard between: that one backtracks.
+const APP_DIR = /(?:^|\/)app\//;
+const ROUTE_FILE = /(?:^|\/)route\.[cm]?[jt]sx?$/;
+const PAGES_API = /(?:^|\/)pages\/api\//;
+const isRoute = (path: string) =>
+	(APP_DIR.test(path) && ROUTE_FILE.test(path)) || PAGES_API.test(path);
 const SERVER_ACTION = /^[ \t]*(["'])use server\1;?[ \t]*(?:\/\/.*)?\r?$/m;
 
 /** Without the comments that start a line, so commented-out code doesn't count. */
@@ -165,7 +170,7 @@ export function registryBypassProblems<Context extends OperationContext>(
 	const entries: string[] = [];
 	for (const file of files) {
 		const code = codeOf(file);
-		if (ROUTE.test(nameOf(file)) || SERVER_ACTION.test(code)) entries.push(file);
+		if (isRoute(nameOf(file)) || SERVER_ACTION.test(code)) entries.push(file);
 		for (const match of code.matchAll(DEFINED_NAME)) {
 			if (!registry.get(match[1]!)) {
 				problems.push(`${nameOf(file)}: the operation "${match[1]}" isn't in the registry`);
