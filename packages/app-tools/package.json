@@ -1,6 +1,6 @@
 {
   "name": "@kornorg/app-tools",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Setup, database and migration tooling for Lurking Walrus Next.js apps: createDb() and the `app` command.",
   "license": "Apache-2.0",
   "repository": {
@@ -38,6 +38,11 @@
       "import": "./dist/testing.mjs",
       "default": "./dist/testing.mjs"
     },
+    "./test-db": {
+      "types": "./dist/test-db.d.ts",
+      "import": "./dist/test-db.mjs",
+      "default": "./dist/test-db.mjs"
+    },
     "./package.json": "./package.json"
   },
   "types": "./dist/index.d.ts",
@@ -53,11 +58,16 @@
     "test:db": "vitest run src/database.test.ts"
   },
   "peerDependencies": {
+    "@electric-sql/pglite": ">=0.3.0 <1",
     "@neondatabase/serverless": "^1.2.2",
     "drizzle-orm": "^0.45.4",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "vitest": "^3.0.0 || ^4.0.0 || ^5.0.0"
   },
   "peerDependenciesMeta": {
+    "@electric-sql/pglite": {
+      "optional": true
+    },
     "@neondatabase/serverless": {
       "optional": true
     },
@@ -66,9 +76,13 @@
     },
     "pg": {
       "optional": true
+    },
+    "vitest": {
+      "optional": true
     }
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@neondatabase/serverless": "^1.2.2",
     "@types/node": "^26",
     "@types/pg": "^8.23.1",

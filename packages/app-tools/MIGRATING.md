@@ -81,6 +81,22 @@ use `db deploy` there and keeps that job. It gets no gate or lock from this pack
   an app that only uses the Neon driver at runtime.
 - The README lists everything `db deploy` refuses.
 
+## Copied test helpers
+
+An app with its own `src/db/test-db.ts` can keep the file's name and types and drop its body:
+
+```ts
+import { createTestDb as create, type TestDb as Db } from "@kornorg/app-tools/test-db";
+import * as schema from "./schema";
+
+export type TestDb = Db<typeof schema>;
+export const createTestDb = () => create({ schema });
+```
+
+That alone keeps the old hook limit. Replace each `beforeAll` or `beforeEach` that only creates and
+seeds the database with `setupTestDb` (README, "Test databases"), adding `each: true` for
+`beforeEach`.
+
 ## 8. Check
 
 ```bash

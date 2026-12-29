@@ -4,6 +4,7 @@ export default defineConfig({
 	entry: {
 		index: "src/index.ts",
 		testing: "src/testing.ts",
+		"test-db": "src/test-db.ts",
 		cli: "src/cli.ts",
 	},
 	format: ["esm"],
@@ -15,6 +16,12 @@ export default defineConfig({
 	fixedExtension: true,
 	deps: {
 		// Peers come from the app; the CLI loads them from the app's own node_modules.
-		neverBundle: [/^@neondatabase\/serverless($|\/)/, /^drizzle-orm($|\/)/, /^pg($|\/)/],
+		neverBundle: [
+			/^@neondatabase\/serverless($|\/)/,
+			/^drizzle-orm($|\/)/,
+			/^pg($|\/)/,
+			/^@electric-sql\/pglite($|\/)/,
+			/^vitest($|\/)/,
+		],
 	},
 });

@@ -5,6 +5,20 @@ All notable changes to `@kornorg/app-tools` are recorded here, newest first. The
 [Semantic Versioning](https://semver.org/). Each section is published as that version's GitHub
 Release notes.
 
+## [0.2.0]
+
+Nothing an app must change.
+
+### Added
+
+- `app playwright check`: fails when a Playwright image tag in `.github/workflows` is not the
+  version of `@playwright/test` in `pnpm-lock.yaml`, which a Dependabot update leaves behind.
+  `--fix` rewrites the version in the tag. Add it to CI to use it.
+- `@kornorg/app-tools/test-db`: `setupTestDb()` and `createTestDb()`, an in-memory PGlite
+  database with every migration applied. `setupTestDb` allows its setup 60 seconds, not vitest's
+  10, so a busy CI runner no longer fails the file. Needs `@electric-sql/pglite` and `vitest` in
+  the app; both are optional peers.
+
 ## [0.1.1]
 
 ### Fixed
