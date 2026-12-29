@@ -3,7 +3,16 @@
  * dropped afterwards. Skipped when no server is reachable.
  */
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -193,5 +202,95 @@ describe.skipIf(!reachable)("migrations on local Postgres", () => {
 			`select count(*) from pg_database where datname like '${prefix}\\_check%'`,
 		]);
 		expect(left.stdout.trim()).toBe("0");
+	});
+});
+
+// The built command, as an app runs it. `pnpm` is stood in for: what it installs is not ours to
+// test, and its `run db:migrate` is the command itself.
+describe.skipIf(!reachable)("developer commands on local Postgres", () => {
+	const cli = fileURLToPath(new URL("../dist/cli.mjs", import.meta.url));
+	const name = `${prefix}_app`;
+	let app: string;
+	let bin: string;
+
+	const run = (args: string[], env: NodeJS.ProcessEnv = {}) => {
+		const { DATABASE_URL: _, ...inherited } = process.env;
+		const result = capture(process.execPath, [cli, ...args], {
+			cwd: app,
+			env: {
+				...inherited,
+				PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+				DB_NAME: name,
+				APP_CLI: cli,
+				...env,
+			},
+		});
+		return { ok: result.ok, out: `${result.stdout}${result.stderr}` };
+	};
+	const git = (...args: string[]) =>
+		capture("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: app });
+
+	beforeAll(() => {
+		expect(existsSync(cli), "run `pnpm build` first").toBe(true);
+		app = mkdtempSync(path.join(tmpdir(), "app-tools-app-"));
+		bin = mkdtempSync(path.join(tmpdir(), "app-tools-bin-"));
+		writeFileSync(
+			path.join(bin, "pnpm"),
+			`#!/bin/sh
+case "$1" in
+	--version) echo 1.0.0 ;;
+	run) exec "${process.execPath}" "$APP_CLI" db migrate ;;
+esac
+`,
+		);
+		chmodSync(path.join(bin, "pnpm"), 0o755);
+		writeFileSync(
+			path.join(app, "package.json"),
+			'{"name":"fixture","scripts":{"db:migrate":"node scripts/app.mjs db migrate"}}',
+		);
+		writeFileSync(path.join(app, ".env.example"), 'DATABASE_URL=""\nBETTER_AUTH_SECRET=""\n');
+		writeFileSync(path.join(app, ".gitignore"), "node_modules\n.env\n");
+		root = app;
+		migrations(CREATE);
+		symlinkSync(
+			fileURLToPath(new URL("../node_modules", import.meta.url)),
+			path.join(app, "node_modules"),
+		);
+		git("init", "--quiet");
+		git("add", "-A");
+		git("commit", "--quiet", "-m", "base");
+	});
+
+	afterAll(() => {
+		dropDatabase(context(), target, name);
+		for (const dir of [app, bin]) rmSync(dir, { recursive: true, force: true });
+	});
+
+	it("bootstraps a clean clone, then again", () => {
+		for (const created of [true, false]) {
+			const { ok, out } = run(["bootstrap"]);
+			expect(ok, out).toBe(true);
+			expect(out).toContain(`${created ? "created database" : "database"} '${name}'`);
+		}
+		const env = readFileSync(path.join(app, ".env"), "utf8");
+		expect(env).toMatch(new RegExp(`^DATABASE_URL="postgresql://.+/${name}"$`, "m"));
+		expect(env).toMatch(/^BETTER_AUTH_SECRET=".{40,}"$/m);
+	});
+
+	it.each([["preflight"], ["db", "local"], ["db", "migrate"], ["db", "check", "--base", "HEAD"]])(
+		"runs %s %s",
+		(...args) => {
+			const { ok, out } = run(args);
+			expect(ok, out).toBe(true);
+		},
+	);
+
+	it("deploys what bootstrap left, and finds nothing pending", () => {
+		const url = readFileSync(path.join(app, ".env"), "utf8").match(/^DATABASE_URL="(.+)"$/m)?.[1];
+		const { ok, out } = run(["db", "deploy"], {
+			FORCE_DB_MIGRATIONS: "1",
+			DATABASE_URL: url as string,
+		});
+		expect(ok, out).toBe(true);
 	});
 });
