@@ -206,9 +206,11 @@ describe.skipIf(!reachable)("migrations on local Postgres", () => {
 });
 
 // The built command, as an app runs it. `pnpm` is stood in for: what it installs is not ours to
-// test, and its `run db:migrate` is the command itself.
-describe.skipIf(!reachable)("developer commands on local Postgres", () => {
-	const cli = fileURLToPath(new URL("../dist/cli.mjs", import.meta.url));
+// test, and its `run db:migrate` is the command itself. `pnpm test` without a build skips these;
+// CI builds first and never skips them.
+const cli = fileURLToPath(new URL("../dist/cli.mjs", import.meta.url));
+const unbuilt = !existsSync(cli) && !process.env.CI;
+describe.skipIf(!reachable || unbuilt)("developer commands on local Postgres", () => {
 	const name = `${prefix}_app`;
 	let app: string;
 	let bin: string;
