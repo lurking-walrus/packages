@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { manifestProblems, untypedEntrypoints } from "./lib/conformance.mjs";
+import { packedEntrypointProblems } from "./lib/entrypoints.mjs";
 import { listPackages } from "./lib/packages.mjs";
 import { exec, tarballName } from "./lib/release.mjs";
 import { schemaEntrypoints, schemaExportProblems } from "./lib/schema-exports.mjs";
@@ -27,6 +28,9 @@ for (const pkg of listPackages(root).filter((p) => !p.manifest.private)) {
 		continue;
 	}
 	const tarball = join(out, tarballName(pkg.manifest));
+	for (const problem of await packedEntrypointProblems(root, pkg, tarball)) {
+		fail(`${pkg.dir}: ${problem}`);
+	}
 	const app = join(out, `app-${basename(pkg.dir)}`);
 	for (const problem of schemaExportProblems(root, pkg, tarball, app)) {
 		fail(`${pkg.dir}: ${problem}`);
