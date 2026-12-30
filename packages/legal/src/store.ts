@@ -6,6 +6,7 @@ import {
 	consentCookie,
 	consentCookieName,
 	cookieValue,
+	parseConsentValue,
 	readConsentRecord,
 	resolveConsent,
 	serializeConsentValue,
@@ -39,21 +40,72 @@ export function createConsentStore(config: ConsentConfig, options: ConsentStoreO
 	/** Used when the browser refuses the cookie: the choice then lasts for this page. */
 	let memory: ConsentRecord | null = null;
 	let cached: { key: string; state: ConsentState } | null = null;
+	const name = consentCookieName(config);
+	const noticeOnly = !config.categories?.length;
+	const useLocalStorage = noticeOnly && config.storage === "localStorage";
 
-	function noticeDismissed(): boolean {
-		if (config.categories?.length) return false;
+	/** A dismissal this package kept in localStorage, under the cookie's name. */
+	function storedDismissal(): ConsentRecord | null {
 		try {
-			return (config.legacy?.noticeKeys ?? []).some((key) => localStorage.getItem(key) === "1");
+			return parseConsentValue(localStorage.getItem(name));
+		} catch {
+			return null;
+		}
+	}
+
+	function earlierDismissal(): ConsentRecord | null {
+		try {
+			const keys = config.legacy?.noticeKeys ?? [];
+			return keys.some((key) => localStorage.getItem(key) === "1")
+				? { version: 1, decidedAt: null, choices: {} }
+				: null;
+		} catch {
+			return null;
+		}
+	}
+
+	/**
+	 * A choice is read from the cookie alone. A dismissed notice is read from everywhere it
+	 * may have been left, so changing `storage` either way asks nobody again.
+	 */
+	function storedRecord(): ConsentRecord | null {
+		const cookie = readConsentRecord(config, document.cookie);
+		if (!noticeOnly) return cookie;
+		let newest = cookie;
+		for (const record of [storedDismissal(), earlierDismissal()]) {
+			if (record && (!newest || record.version > newest.version)) newest = record;
+		}
+		return newest;
+	}
+
+	/** False when storage is blocked. */
+	function writeLocalStorage(record: ConsentRecord): boolean {
+		try {
+			localStorage.setItem(name, serializeConsentValue(record));
+			// The app's earlier key too, which an older release of this package also reads.
+			if (record.version === 1) {
+				for (const key of config.legacy?.noticeKeys ?? []) localStorage.setItem(key, "1");
+			}
+			return true;
 		} catch {
 			return false;
 		}
 	}
 
+	function dropCookie() {
+		if (cookieValue(document.cookie, name) === null) return;
+		expire(name);
+		if (config.domain) expire(name, config.domain);
+	}
+
+	/** Moves a dismissal out of the cookie, which stays when it is the only memory there is. */
+	function moveToLocalStorage() {
+		const record = storedRecord();
+		if (record && writeLocalStorage(record)) dropCookie();
+	}
+
 	function snapshot(): ConsentState {
-		const record =
-			memory ??
-			readConsentRecord(config, document.cookie) ??
-			(noticeDismissed() ? { version: 1, decidedAt: null, choices: {} } : null);
+		const record = memory ?? storedRecord();
 		const gpc = globalPrivacyControl();
 		const key = JSON.stringify([record, gpc]);
 		if (cached?.key !== key) cached = { key, state: resolveConsent(config, record, gpc) };
@@ -105,7 +157,13 @@ export function createConsentStore(config: ConsentConfig, options: ConsentStoreO
 					]),
 				),
 			};
-			const name = consentCookieName(config);
+			if (useLocalStorage) {
+				const kept = writeLocalStorage(record);
+				memory = kept ? null : record;
+				if (kept) dropCookie();
+				refresh();
+				return;
+			}
 			// A host-only cookie from before `domain` was set would shadow the shared one.
 			if (config.domain) expire(name);
 			// biome-ignore lint/suspicious/noDocumentCookie: the server must read it too.
@@ -118,6 +176,7 @@ export function createConsentStore(config: ConsentConfig, options: ConsentStoreO
 		},
 		subscribe(listener: () => void) {
 			listeners.add(listener);
+			if (useLocalStorage) moveToLocalStorage();
 			previous ??= snapshot();
 			// Another tab may have changed the choice.
 			const sync = () => {

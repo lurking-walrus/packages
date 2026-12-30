@@ -160,3 +160,111 @@ describe("consent gate in Chromium", () => {
 		await context.close();
 	});
 });
+
+describe("a notice remembered in localStorage", () => {
+	/** Every `document.cookie` write that would leave a cookie behind, however briefly. */
+	async function watched({
+		blocked = false,
+		cookie = "",
+		stored = {} as Record<string, string>,
+	} = {}) {
+		const { context, page } = await open({ url: "" });
+		await context.addInitScript(
+			([blocked, stored]) => {
+				const writes: string[] = [];
+				Object.assign(window, { cookieWrites: writes });
+				const own = Object.getOwnPropertyDescriptor(Document.prototype, "cookie")!;
+				Object.defineProperty(document, "cookie", {
+					get: () => own.get!.call(document),
+					set: (value: string) => {
+						if (!value.includes("Max-Age=0")) writes.push(value);
+						own.set!.call(document, value);
+					},
+				});
+				if (blocked) {
+					Object.defineProperty(window, "localStorage", {
+						get: () => {
+							throw new DOMException("blocked", "SecurityError");
+						},
+					});
+				} else if (!sessionStorage.getItem("seeded")) {
+					sessionStorage.setItem("seeded", "1");
+					for (const [key, value] of Object.entries(stored)) localStorage.setItem(key, value);
+				}
+			},
+			[blocked, stored] as const,
+		);
+		if (cookie) await context.addCookies([{ name: "consent", value: cookie, url: APP }]);
+		const go = async (hash: string) => {
+			await page.goto("about:blank");
+			await page.goto(`${APP}${hash}`);
+			await page.getByRole("heading", { name: "Page" }).waitFor();
+		};
+		const writes = () =>
+			page.evaluate(() => (window as unknown as { cookieWrites: string[] }).cookieWrites);
+		const local = (key: string) => page.evaluate((key) => localStorage.getItem(key), key);
+		return { context, page, go, writes, local };
+	}
+
+	it("keeps a dismissal without ever setting a cookie, until the version moves on", async () => {
+		const { context, page, go, writes, local } = await watched();
+		await go("#local");
+		await banner(page).getByRole("button", { name: "Got it" }).click();
+		await banner(page).waitFor({ state: "detached" });
+		expect(await writes()).toEqual([]);
+		expect(await cookies(page)).toEqual([]);
+		expect(await local("consent")).toMatch(/^v=1&t=\d+$/);
+		// The earlier flag too, so going back to an older release asks nobody again.
+		expect(await local("cookie-notice-dismissed")).toBe("1");
+
+		await go("#local");
+		expect(await banner(page).count()).toBe(0);
+		await go("#local-2");
+		await banner(page).waitFor();
+		await banner(page).getByRole("button", { name: "Got it" }).click();
+		await banner(page).waitFor({ state: "detached" });
+		await go("#local-2");
+		expect(await banner(page).count()).toBe(0);
+		await context.close();
+	});
+
+	it("takes over a dismissal from the cookie and from the earlier flag", async () => {
+		for (const before of [
+			{ cookie: "v=1&t=1700000000" },
+			{ stored: { "cookie-notice-dismissed": "1" } },
+		]) {
+			const { context, page, go, writes, local } = await watched(before);
+			await go("#local");
+			expect(await banner(page).count()).toBe(0);
+			await expect.poll(() => local("consent")).toMatch(/^v=1/);
+			expect(await cookies(page)).toEqual([]);
+			expect(await writes()).toEqual([]);
+			await context.close();
+		}
+	});
+
+	it("is still known after going back to the cookie", async () => {
+		const { context, page, go } = await watched({ stored: { consent: "v=1&t=1700000000" } });
+		await go("#notice");
+		expect(await banner(page).count()).toBe(0);
+		await context.close();
+	});
+
+	it("with storage blocked, hides for this page and still sets no cookie", async () => {
+		const { context, page, go, writes } = await watched({ blocked: true });
+		await go("#local");
+		await banner(page).getByRole("button", { name: "Got it" }).click();
+		await banner(page).waitFor({ state: "detached" });
+		expect(await writes()).toEqual([]);
+		expect(await cookies(page)).toEqual([]);
+		await context.close();
+	});
+
+	it("with storage blocked, keeps the cookie that already says so", async () => {
+		const { context, page, go } = await watched({ blocked: true, cookie: "v=1&t=1700000000" });
+		await go("#local");
+		expect(await banner(page).count()).toBe(0);
+		expect(await cookies(page)).toEqual(["consent"]);
+		await context.close();
+	});
+});

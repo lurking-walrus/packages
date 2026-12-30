@@ -7,6 +7,17 @@ GitHub Release notes.
 
 No release changes an app's legal wording: the package ships none.
 
+## [0.3.0]
+
+Nothing an app must change. The default is still a cookie.
+
+### Added
+
+- `storage: "localStorage"` for a notice with no optional category: the dismissal is remembered
+  without setting a cookie. An existing dismissal carries over when you switch either way. With
+  storage blocked, the notice stays dismissed for that page only, and the server cannot tell
+  that it was dismissed.
+
 ## [0.2.0]
 
 ### Added

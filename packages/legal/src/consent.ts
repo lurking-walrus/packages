@@ -21,9 +21,27 @@ export type LegacyChoiceCookie = {
 	denied: string;
 };
 
-export type ConsentConfig = {
-	/** Optional categories. None means a notice only: nothing to accept or refuse. */
-	categories?: readonly ConsentCategory[];
+/**
+ * Where the choice is remembered. A real choice stays in the cookie, where the server can read
+ * it, so `localStorage` is allowed only for a notice with no optional category.
+ */
+type ConsentStorage =
+	| {
+			/** Optional categories. None means a notice only: nothing to accept or refuse. */
+			categories?: readonly ConsentCategory[];
+			/** Default "cookie". */
+			storage?: "cookie";
+	  }
+	| {
+			categories?: readonly [];
+			/**
+			 * Remember a dismissed notice in localStorage and never set the cookie. The server
+			 * then can't tell that it was dismissed.
+			 */
+			storage: "localStorage";
+	  };
+
+export type ConsentConfig = ConsentStorage & {
 	/** Bump to ask everyone again, for example when a category starts doing something new. */
 	version?: number;
 	/** Default "consent". */
@@ -71,6 +89,9 @@ export function consentCookieName(config: ConsentConfig): string {
 
 /** Validates the config at start-up rather than failing quietly in a visitor's browser. */
 export function defineConsent<const T extends ConsentConfig>(config: T): T {
+	if (config.storage === "localStorage" && config.categories?.length) {
+		throw new Error('Consent: storage "localStorage" is not allowed with optional categories.');
+	}
 	const seen = new Set<string>();
 	for (const { id } of config.categories ?? []) {
 		if (!ID.test(id) || RESERVED.has(id)) {
