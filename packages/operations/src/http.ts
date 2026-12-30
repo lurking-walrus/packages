@@ -31,6 +31,9 @@ export type HttpHandlerOptions<Context extends OperationContext> = {
 	onError?(error: unknown, operation: string): void;
 };
 
+/** Said for an address no operation has. The test kit tells it apart from a missing record. */
+export const NO_ADDRESS = "There is nothing at this address.";
+
 /** Personal data: no shared or browser cache may keep it. */
 const HEADERS = { "Cache-Control": "private, no-store" };
 
@@ -75,7 +78,7 @@ export function createHttpHandler<Context extends OperationContext>(
 						{ code: "method_not_allowed", error: `${request.method} isn't supported here.` },
 						{ Allow: match.allowed.join(", ") },
 					)
-				: failure(404, { code: "not_found", error: "There is nothing at this address." });
+				: failure(404, { code: "not_found", error: NO_ADDRESS });
 		}
 		const { operation, endpoint } = match.route;
 		try {

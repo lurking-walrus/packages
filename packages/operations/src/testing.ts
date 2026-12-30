@@ -1,7 +1,22 @@
 import { z } from "zod/v4";
-import type { AnyOperation, CanInvalidate, OperationContext } from "./define";
-import { DRY_RUN_HEADER, endpointOf } from "./endpoint";
+import type { CanInvalidate, OperationContext } from "./define";
+import { endpointOf } from "./endpoint";
 import type { OperationRegistry } from "./registry";
+
+export {
+	type IsolationCase,
+	type IsolationCheck,
+	type IsolationOptions,
+	isolationChecks,
+} from "./isolation";
+export {
+	type BypassOptions,
+	type CliParityOptions,
+	cliParityProblems,
+	goToolNames,
+	registryBypassProblems,
+} from "./parity";
+export { requestFor } from "./request";
 
 /**
  * What an app's own test runs to prove its registry can be turned into an API and a client.
@@ -40,37 +55,6 @@ export function registryProblems<Context extends OperationContext>(
 		}
 	}
 	return problems;
-}
-
-/** The request a client sends to call an operation, or null when the API doesn't offer it. */
-export function requestFor<Context extends OperationContext>(
-	operation: AnyOperation<Context>,
-	input: Record<string, unknown>,
-	options: { baseUrl: string; headers?: Record<string, string>; dryRun?: boolean },
-): Request | null {
-	const endpoint = endpointOf(operation);
-	if (!endpoint) return null;
-	const rest = { ...input };
-	const path = endpoint.segments.map(({ value, param }) => {
-		if (!param) return value;
-		delete rest[value];
-		return encodeURIComponent(String(input[value]));
-	});
-	const url = new URL(`${options.baseUrl}/${path.join("/")}`);
-	if (!endpoint.hasBody) {
-		for (const [key, value] of Object.entries(rest)) {
-			for (const one of [value].flat()) url.searchParams.append(key, String(one));
-		}
-	}
-	return new Request(url, {
-		method: endpoint.method,
-		headers: {
-			"content-type": "application/json",
-			...(options.dryRun ? { [DRY_RUN_HEADER]: "true" } : {}),
-			...options.headers,
-		},
-		body: endpoint.hasBody ? JSON.stringify(rest) : undefined,
-	});
 }
 
 /** An `invalidate` for a test's context that records the tags instead of clearing a cache. */

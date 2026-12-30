@@ -17,7 +17,7 @@ Node 24 or newer, Zod 4.
 | Entry point | Use it from |
 | --- | --- |
 | `@kornorg/operations` | server code |
-| `@kornorg/operations/testing` | your tests only |
+| `@kornorg/operations/testing` | your tests only; it reads files |
 
 ## Wiring
 
@@ -121,8 +121,88 @@ import { registryProblems } from "@kornorg/operations/testing";
 it("can be published", () => expect(registryProblems(registry)).toEqual([]));
 ```
 
-`requestFor(operation, input, { baseUrl, headers })` builds the request a client would send, so
-one test can call every operation as another account.
+### 5. Every operation has a command, and nothing writes around them
+
+```ts
+import { cliParityProblems, goToolNames, registryBypassProblems } from "@kornorg/operations/testing";
+
+it("has a CLI command for every operation", () => {
+	const tools = goToolNames(readFileSync("cli/operations.go", "utf8"));
+	const exempt = { "billing.openPortal": "The portal is a web page, so the CLI has no use for it." };
+	expect(cliParityProblems(registry, { tools, exempt })).toEqual([]);
+});
+
+it("writes only through operations", () => {
+	const exempt = { "src/lib/auth.ts": "Decides who is signed in, so there is no caller yet." };
+	expect(registryBypassProblems(registry, { root: process.cwd(), exempt })).toEqual([]);
+});
+```
+
+`tools` can come from anywhere. A command's tool is named after its operation: `me.setName` is
+`me_set_name`.
+
+`registryBypassProblems` starts at every route handler and server action and follows their
+imports, stopping at files that define operations and at exempt files. Anything else on the way
+that writes with Drizzle is reported, with how it was reached. So is an operation that isn't in
+the registry. Name other writing calls in `writes`, such as `[/\bbilling\.create/]`. Other
+options: `sources` (default `["src"]`) and `aliases` (default `{ "@/": "src/" }`).
+
+It reads source text, so it is a net and not a proof. It doesn't follow packages, a database
+client that isn't called `db`, `tx`, `trx` or `getDb()`, or a plain writing function exported
+from a file that also defines operations. The functions that define operations must be named
+`define…Operation`, with `name` before any other object in the definition.
+
+### 6. Another account, and a read-only credential
+
+```ts
+import { isolationChecks } from "@kornorg/operations/testing";
+
+const checks = isolationChecks<AppContext>(registry, {
+	attacker: () => contextFor(attacker),
+	cases: {
+		"devices.signOut": () => ({ id: victim.deviceId }),
+		"me.setName": () => ({ name: "Someone" }),
+	},
+	victimData: () => rowsNaming(victim),
+	secrets: () => [victim.id, victim.email, victim.deviceId],
+	readOnly: () => ({ ...contextFor(attacker), readOnly: true }),
+	http: {
+		handle: handleApiRequest,
+		baseUrl: "http://localhost:3000/api/v1",
+		attacker: () => ({ authorization: `Bearer ${attacker.token}` }),
+		readOnly: () => ({ authorization: `Bearer ${attacker.readOnlyToken}` }),
+	},
+});
+
+it.each(checks)("$name", (check) => check.run());
+```
+
+For every operation, and again for its dry run and over HTTP, the attacker calls it and:
+
+- the victim's data must be the same afterwards,
+- the answer must contain none of `secrets()`,
+- a refusal must be an `OperationError`, and not one that stops short of the data (`invalid`,
+  `unauthenticated`, `two_factor_required`, `unavailable`), since that would check nothing. Where
+  one of these is the real refusal, use `{ input, refusedWith: ["invalid"] }`.
+
+A new operation is covered at once: one that needs input fails until it has a case. Only an input
+of nothing, or `limit` and `cursor`, is called as it is. `{ skip: "why" }` leaves one out.
+
+`readOnly` is for apps with credentials that may only read. Every operation that writes must then
+answer `forbidden`. The package doesn't know which credentials those are, so the scope decides,
+from the context and the `effect` it is given:
+
+```ts
+authorize(context, { effect }) {
+	if (context.readOnly && effect !== "read") {
+		throw new OperationError("forbidden", "This token may only read.");
+	}
+	return context;
+}
+```
+
+`requestFor(operation, input, { baseUrl, headers })` builds the request a client would send, for
+tests of your own.
 
 ## Scopes that depend on the input
 

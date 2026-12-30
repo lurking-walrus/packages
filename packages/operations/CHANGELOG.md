@@ -4,6 +4,19 @@ All notable changes to `@kornorg/operations` are recorded here, newest first. Th
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0]
+
+Only `./testing` gains anything, and nothing changes for an app until it calls the new functions.
+
+### Added
+
+- `cliParityProblems` fails an operation that has no CLI command and no reason why.
+  `goToolNames` reads the tool names out of a Go CLI's source.
+- `registryBypassProblems` fails a route or server action that writes to the database outside
+  an operation, and an operation that isn't in the registry.
+- `isolationChecks` returns a cross-account check for every operation, a read-only-credential
+  check for every one that writes, and both again over HTTP.
+
 ## [0.2.0]
 
 The new options change nothing unless you set them.
