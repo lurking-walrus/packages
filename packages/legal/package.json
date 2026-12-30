@@ -1,6 +1,6 @@
 {
   "name": "@kornorg/legal",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Cookie consent, terms acceptance and legal page parts for Lurking Walrus apps. Behaviour only: every word on screen comes from the app.",
   "license": "Apache-2.0",
   "repository": {
