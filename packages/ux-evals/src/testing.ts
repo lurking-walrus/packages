@@ -1,57 +1,59 @@
-import { checkResult } from "./check";
-import { judgePrompt, type PromptEvidence } from "./prompt";
-import { screenCriteria } from "./rubric";
-import type { CriterionResult, JudgeResult } from "./schema";
+import { type EvidenceManifest, themes, validateManifest, widths } from "./manifest";
+import { criterionIds, rubricVersion } from "./rubric";
+import type { JudgeResult } from "./schema";
 
-/** An answer that passes every requested criterion, to build test cases from. */
-export function passingResult(
-	route: string,
-	criteria: readonly CriterionResult["criterion"][] = screenCriteria,
-): JudgeResult {
+export { evidenceProblemsV0, passingResultV0 } from "./v0/testing";
+
+/** A valid answer that passes every criterion, to build test cases from. */
+export function passingResult(file = "diff.patch"): JudgeResult {
 	return {
-		route,
-		first_impression: "A page for an example.",
-		results: criteria.map((criterion) => ({
-			criterion,
-			observation: "Looked in every image.",
+		rubric_version: rubricVersion,
+		results: criterionIds.map((id) => ({
+			id,
 			verdict: "pass",
-			locations: [],
-			user_harm: null,
-			what_would_pass: null,
-			missing_evidence: null,
+			evidence: [{ file, observation: "Checked; measured 7.0:1." }],
+			reason: null,
+			problems: [],
 		})),
-		visual_changes: [],
-		uncovered_problems: [],
+		uncovered: [],
 		suspicious_content: [],
+	};
+}
+
+/** A complete manifest for one existing screen with no extra states, for tests. */
+export function completeManifest(screen = "settings"): EvidenceManifest {
+	return {
+		manifest_version: "1",
+		screens: [
+			{
+				name: screen,
+				existing: true,
+				states: { loading: false, empty: false, error: false, focused: false, invalid: false },
+				tree: "tree.txt",
+			},
+		],
+		shots: (["before", "after"] as const).flatMap((phase) =>
+			widths.flatMap((width) =>
+				themes.map((theme) => ({
+					file: `${phase}-${width}-${theme}.png`,
+					screen,
+					state: "default" as const,
+					width,
+					theme,
+					phase,
+					animations_finished: true,
+				})),
+			),
+		),
+		diff: "diff.patch",
 	};
 }
 
 /**
  * What an app's own test runs over the evidence it collects, before a judge sees it. One line
- * per problem, so `expect(evidenceProblems(evidence)).toEqual([])` shows all of them.
+ * per error or missing item, so `expect(manifestProblems(manifest)).toEqual([])` shows all.
  */
-export function evidenceProblems(evidence: PromptEvidence): string[] {
-	const problems: string[] = [];
-	if (!evidence.images.length) problems.push("there are no images");
-	const numbers = evidence.images.map((image) => image.number);
-	if (numbers.some((number, i) => number !== i + 1)) {
-		problems.push("images must be numbered 1, 2, 3 and so on");
-	}
-	for (const state of evidence.statesRequired) {
-		if (!evidence.images.some((image) => image.state === state)) {
-			problems.push(`no image shows the required state "${state}"`);
-		}
-	}
-	for (const key of ["route", "pagePurpose", "tree", "facts"] as const) {
-		if (!evidence[key].trim()) problems.push(`${key} is empty`);
-	}
-	if (!problems.length) {
-		const { criteria, route } = evidence;
-		const answer = passingResult(route, criteria);
-		for (const problem of checkResult(answer, { route, criteria })) {
-			problems.push(problem.message);
-		}
-		judgePrompt(evidence);
-	}
-	return problems;
+export function manifestProblems(manifest: unknown): string[] {
+	const { errors, missing } = validateManifest(manifest);
+	return [...errors, ...missing.map((m) => `missing ${m.item}`)];
 }

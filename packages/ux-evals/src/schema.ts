@@ -1,170 +1,96 @@
-import { type JudgeCriterionId, judgeCriteria } from "./rubric";
+// The JSON Schema of the v1 judge's answer (draft 2020-12).
 
-/**
- * The JSON Schema of the judge's answer. It uses only what structured outputs support.
- * `observation` comes before `verdict`, so that the judge describes before it decides.
- */
-export const resultSchema = {
-	type: "object",
-	additionalProperties: false,
-	required: [
-		"route",
-		"first_impression",
-		"results",
-		"visual_changes",
-		"uncovered_problems",
-		"suspicious_content",
-	],
-	properties: {
-		route: {
-			type: "string",
-		},
-		first_impression: {
-			type: "string",
-		},
-		results: {
-			type: "array",
-			minItems: 1,
-			items: {
-				type: "object",
-				additionalProperties: false,
-				required: [
-					"criterion",
-					"observation",
-					"verdict",
-					"locations",
-					"user_harm",
-					"what_would_pass",
-					"missing_evidence",
-				],
-				properties: {
-					criterion: {
-						type: "string",
-						enum: judgeCriteria,
-					},
-					observation: {
-						type: "string",
-						description: "What is visible. Under 60 words.",
-					},
-					verdict: {
-						type: "string",
-						enum: ["pass", "fail", "not_applicable", "unknown"],
-					},
-					locations: {
-						type: "array",
-						description: "Required for a fail. Empty otherwise.",
-						items: {
-							type: "object",
-							additionalProperties: false,
-							required: ["image", "place", "visible_text", "tree_name"],
-							properties: {
-								image: {
-									type: "integer",
-									description: "The image number.",
-								},
-								place: {
-									type: "string",
-									description: "For example: top right of the settings card.",
-								},
-								visible_text: {
-									type: ["string", "null"],
-									description: "Exact text at that place.",
-								},
-								tree_name: {
-									type: ["string", "null"],
-									description: "Role and name from the tree.",
-								},
-							},
-						},
-					},
-					user_harm: {
-						type: ["string", "null"],
-					},
-					what_would_pass: {
-						type: ["string", "null"],
-					},
-					missing_evidence: {
-						type: ["string", "null"],
-						description: "Required for unknown.",
-					},
-				},
-			},
-		},
-		visual_changes: {
-			type: "array",
-			items: {
-				type: "object",
-				additionalProperties: false,
-				required: ["image", "change", "matches_intent"],
-				properties: {
-					image: {
-						type: "integer",
-					},
-					change: {
-						type: "string",
-					},
-					matches_intent: {
-						type: "string",
-						enum: ["yes", "no", "not_mentioned"],
-					},
-				},
-			},
-		},
-		uncovered_problems: {
-			type: "array",
-			items: {
-				type: "object",
-				additionalProperties: false,
-				required: ["image", "problem"],
-				properties: {
-					image: {
-						type: "integer",
-					},
-					problem: {
-						type: "string",
-					},
-				},
-			},
-		},
-		suspicious_content: {
-			type: "array",
-			items: {
-				type: "string",
-			},
-		},
-	},
-} as const;
+import { criterionIds, rubricVersion, severities } from "./rubric";
 
 export const verdicts = ["pass", "fail", "not_applicable", "unknown"] as const;
 export type Verdict = (typeof verdicts)[number];
 
-export interface Location {
-	/** The image number. */
-	image: number;
-	place: string;
-	visible_text: string | null;
-	tree_name: string | null;
+export const changes = ["new", "existing"] as const;
+export type Change = (typeof changes)[number];
+
+export interface Evidence {
+	/** A file of the evidence pack. */
+	file: string;
+	/** What was seen or measured there. */
+	observation: string;
+}
+
+export interface Problem {
+	severity: (typeof severities)[number];
+	/** `new`: introduced or made worse by this change. */
+	change: Change;
+	problem: string;
+	/** What would make it pass. */
+	fix: string;
+	/** For `existing`: what shows it was there before (a before picture, or the diff). */
+	basis: string | null;
 }
 
 export interface CriterionResult {
-	criterion: JudgeCriterionId;
-	observation: string;
+	id: string;
 	verdict: Verdict;
-	locations: Location[];
-	user_harm: string | null;
-	what_would_pass: string | null;
-	missing_evidence: string | null;
+	evidence: Evidence[];
+	/** Required for `unknown` and `not_applicable`. */
+	reason: string | null;
+	/** At least one for `fail`, none otherwise. */
+	problems: Problem[];
+}
+
+export interface UncoveredProblem extends Problem {
+	evidence: Evidence[];
+	/** A rubric ID to add, with a few words for its question. */
+	suggested_id: string;
 }
 
 export interface JudgeResult {
-	route: string;
-	first_impression: string;
+	rubric_version: typeof rubricVersion;
 	results: CriterionResult[];
-	visual_changes: {
-		image: number;
-		change: string;
-		matches_intent: "yes" | "no" | "not_mentioned";
-	}[];
-	uncovered_problems: { image: number; problem: string }[];
+	uncovered: UncoveredProblem[];
 	suspicious_content: string[];
 }
+
+const object = <P extends Record<string, unknown>>(properties: P) => ({
+	type: "object" as const,
+	additionalProperties: false,
+	required: Object.keys(properties),
+	properties,
+});
+const string = { type: "string" as const };
+const nullable = { type: ["string", "null"] as const };
+const evidence = { type: "array" as const, items: object({ file: string, observation: string }) };
+const problemFields = {
+	severity: { type: "string" as const, enum: severities },
+	change: { type: "string" as const, enum: changes },
+	problem: string,
+	fix: string,
+	basis: nullable,
+};
+
+/**
+ * Exactly one result for each ID of this rubric version: `minItems`, `maxItems` and one
+ * `contains` per ID say so. A structured-output API may not support those three keywords; drop
+ * them there, as `validateResult` enforces the same.
+ */
+export const resultSchema = object({
+	rubric_version: { type: "string" as const, enum: [rubricVersion] },
+	results: {
+		type: "array" as const,
+		minItems: criterionIds.length,
+		maxItems: criterionIds.length,
+		allOf: criterionIds.map((id) => ({
+			contains: { type: "object", required: ["id"], properties: { id: { const: id } } },
+		})),
+		items: object({
+			id: { type: "string" as const, enum: criterionIds },
+			evidence,
+			verdict: { type: "string" as const, enum: verdicts },
+			reason: nullable,
+			problems: { type: "array" as const, items: object(problemFields) },
+		}),
+	},
+	uncovered: {
+		type: "array" as const,
+		items: object({ ...problemFields, evidence, suggested_id: string }),
+	},
+	suspicious_content: { type: "array" as const, items: string },
+});

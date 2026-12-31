@@ -5,6 +5,30 @@ All notable changes to `@kornorg/ux-evals` are recorded here, newest first. The 
 [Semantic Versioning](https://semver.org/). Each section is published as that version's
 GitHub Release notes.
 
+## [0.2.0]
+
+Version 1 of the rubric, judge prompt and result schema, for reviewing a UI pull request.
+Not calibrated yet.
+
+**Change your code if you used 0.1.0:** the unsuffixed names are now version 1, and version 0
+is under names ending in `V0` (`rubricV0`, `judgePromptV0`, `checkResultV0`, `summarizeV0`,
+`journeyPromptV0`, `resultSchemaV0`; in `./testing`, `passingResultV0` and
+`evidenceProblemsV0`). `rubric.md` is now version 1; version 0 is `rubric-v0.md`.
+
+### Added
+
+- Rubric v1: contrast, focus indicator, keyboard, target size, reduced motion, dialogs on small
+  screens, announced messages and look and feel, each mapped to the UI standard and WCAG 2.2.
+  Also `rubric.json`.
+- Defined severities, `new` against `existing` problems, and an `uncovered` list.
+- `validateResult` and `computeVerdict` (`pass`, `fail` or `insufficient_evidence`).
+- The evidence pack manifest and `validateManifest`.
+- `judgePrompt` v1.
+
+### Removed from version 1
+
+- G1 and G2 (taste) and J1 to J6 (journeys, which need a live run). Version 0 keeps them.
+
 ## [0.1.0]
 
 The first release. The rubric and the judge prompt have not been calibrated yet.
