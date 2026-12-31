@@ -1,179 +1,192 @@
-import type { EvidenceBundle } from "./evidence";
-import { criterion, isBlocking, screenCriteria } from "./rubric";
-import { resultSchema, verdicts } from "./schema";
+// Whether a v1 answer can be trusted, and the verdict that follows from it.
+
+import { type EvidenceManifest, manifestFiles, validateManifest } from "./manifest";
+import { criterion, criterionIds, severities } from "./rubric";
+import { type JudgeResult, type Problem, resultSchema, type UncoveredProblem } from "./schema";
+import { checkShape, filled, isObject } from "./shape";
+
+/** The verdict is `insufficient_evidence` when more than this share of criteria is unknown. */
+export const UNKNOWN_SHARE_LIMIT = 0.2;
+/** Fix rounds allowed for one change before the orchestrator decides. */
+export const MAX_FIX_ROUNDS = 3;
 
 export type ProblemCode =
 	| "shape"
-	| "wrong_route"
+	| "bad_manifest"
 	| "unknown_criterion"
 	| "missing_criterion"
-	| "unrequested_criterion"
 	| "duplicate_criterion"
 	| "bad_verdict"
-	| "fail_without_evidence"
-	| "fail_without_location"
-	| "unknown_image"
-	| "quote_not_in_tree"
-	| "unknown_without_reason"
-	| "pass_not_captured"
-	| "overall_pass_with_blocking_failure";
+	| "without_evidence"
+	| "without_numbers"
+	| "without_reason"
+	| "fail_without_problem"
+	| "problem_without_fail"
+	| "severity_below_floor"
+	| "existing_without_basis"
+	| "unknown_file"
+	| "pass_not_captured";
 
-export interface Problem {
+export interface ResultProblem {
 	code: ProblemCode;
 	/** Where in the answer, such as `results[2].verdict`. */
 	path: string;
 	message: string;
 }
 
-interface Schema {
-	type?: string | readonly string[];
-	enum?: readonly unknown[];
-	required?: readonly string[];
-	properties?: Readonly<Record<string, Schema>>;
-	additionalProperties?: boolean;
-	items?: Schema;
-	minItems?: number;
-}
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-	typeof value === "object" && value !== null && !Array.isArray(value);
-
-function typeOf(value: unknown): string {
-	if (value === null) return "null";
-	if (Array.isArray(value)) return "array";
-	return Number.isInteger(value) ? "integer" : typeof value;
-}
-
-/** Only the keywords `resultSchema` uses, so there is no validator to depend on. */
-function checkShape(value: unknown, schema: Schema, path: string, problems: Problem[]): void {
-	const add = (message: string, code: ProblemCode = "shape", at = path) =>
-		problems.push({ code, path: at, message });
-	const types = schema.type === undefined ? [] : [schema.type].flat();
-	if (types.length && !types.includes(typeOf(value))) {
-		add(`must be ${types.join(" or ")}, not ${typeOf(value)}`);
-		return;
-	}
-	if (schema.enum && !schema.enum.includes(value)) {
-		const key = path.slice(path.lastIndexOf(".") + 1);
-		const code =
-			key === "criterion" ? "unknown_criterion" : key === "verdict" ? "bad_verdict" : "shape";
-		add(`${JSON.stringify(value)} is not an allowed value`, code);
-	}
-	if (Array.isArray(value)) {
-		if (value.length < (schema.minItems ?? 0)) add(`needs at least ${schema.minItems} item`);
-		if (schema.items) {
-			for (const [i, item] of value.entries()) {
-				checkShape(item, schema.items, `${path}[${i}]`, problems);
-			}
-		}
-	}
-	if (isObject(value) && schema.properties) {
-		const at = (key: string) => (path ? `${path}.${key}` : key);
-		for (const key of schema.required ?? []) {
-			if (!Object.hasOwn(value, key)) add("is required", "shape", at(key));
-		}
-		for (const [key, child] of Object.entries(value)) {
-			const known = Object.hasOwn(schema.properties, key) ? schema.properties[key] : undefined;
-			if (known) checkShape(child, known, at(key), problems);
-			else if (schema.additionalProperties === false) add("is not allowed", "shape", at(key));
-		}
-	}
-}
-
-const filled = (value: unknown): value is string =>
-	typeof value === "string" && value.trim() !== "";
-
-const squash = (text: string) => text.replace(/\s+/g, " ").trim();
-
 /**
- * Every reason not to trust a judge's answer. An empty list means it can be summarized.
- *
- * The answer may also carry `overall`, which the schema never asks the judge for: it is what
- * an orchestrator records, and it is checked against the verdicts.
+ * Every reason not to trust a judge's answer. Pass the evidence manifest so that cited files
+ * are checked and a pass on something the pack does not show is rejected.
  */
-export function checkResult(answer: unknown, evidence: EvidenceBundle = {}): Problem[] {
-	const problems: Problem[] = [];
+export function validateResult(answer: unknown, manifest?: EvidenceManifest): ResultProblem[] {
+	const problems: ResultProblem[] = [];
 	const add = (code: ProblemCode, path: string, message: string) =>
 		problems.push({ code, path, message });
-	if (!isObject(answer)) {
-		add("shape", "", "the answer must be an object");
-		return problems;
-	}
-	const { overall, ...result } = answer;
-	checkShape(result, resultSchema, "", problems);
-	if (overall !== undefined && overall !== "pass" && overall !== "fail") {
-		add("shape", "overall", 'must be "pass" or "fail"');
-	}
-	if (!filled(result.route)) add("shape", "route", "must name the route");
-	else if (evidence.route !== undefined && result.route !== evidence.route) {
-		add("wrong_route", "route", `the evidence is for ${evidence.route}`);
+	checkShape(answer, resultSchema, "", problems);
+	if (!isObject(answer)) return problems;
+
+	let files: Set<string> | undefined;
+	let notCaptured: readonly string[] = [];
+	if (manifest !== undefined) {
+		const report = validateManifest(manifest);
+		for (const error of report.errors) add("bad_manifest", "", error);
+		if (!report.errors.length) {
+			files = new Set(manifestFiles(manifest));
+			notCaptured = report.unknownCriteria;
+		}
 	}
 
-	const requested: readonly string[] = evidence.criteria ?? screenCriteria;
-	const notCaptured: readonly string[] = evidence.notCaptured ?? [];
-	const images = evidence.images && new Set(evidence.images.map((image) => image.number));
-	const tree = evidence.tree === undefined ? undefined : squash(evidence.tree);
+	const checkEvidence = (entry: Record<string, unknown>, path: string, required: boolean) => {
+		const evidence = Array.isArray(entry.evidence) ? entry.evidence.filter(isObject) : [];
+		if (required && !evidence.some((e) => filled(e.file) && filled(e.observation))) {
+			add("without_evidence", path, "needs a file and what was seen or measured there");
+		}
+		for (const [i, item] of evidence.entries()) {
+			if (files && filled(item.file) && !files.has(item.file)) {
+				add("unknown_file", `${path}.evidence[${i}]`, `${item.file} is not in the evidence pack`);
+			}
+		}
+		return evidence;
+	};
+	const checkProblem = (problem: Record<string, unknown>, path: string) => {
+		if (!filled(problem.problem) || !filled(problem.fix)) {
+			add("shape", path, "a problem says what is wrong and what would pass");
+		}
+		if (problem.change === "existing" && !filled(problem.basis)) {
+			add("existing_without_basis", path, "say what shows it was there before, or mark it new");
+		}
+	};
+
 	const seen = new Set<string>();
-	const entries: unknown[] = Array.isArray(result.results) ? result.results : [];
-
-	for (const [i, entry] of entries.entries()) {
-		if (!isObject(entry) || typeof entry.criterion !== "string") continue;
-		const id = entry.criterion;
+	const results: unknown[] = Array.isArray(answer.results) ? answer.results : [];
+	for (const [i, entry] of results.entries()) {
+		if (!isObject(entry) || typeof entry.id !== "string") continue;
 		const path = `results[${i}]`;
+		const { id, verdict } = entry;
 		if (seen.has(id)) add("duplicate_criterion", path, `${id} is answered more than once`);
 		seen.add(id);
 		const known = criterion(id);
-		// An ID the rubric lacks was already reported against the schema.
-		if (known && !requested.includes(id)) {
-			add("unrequested_criterion", path, `${id} was not asked for`);
+		const decided = verdict === "pass" || verdict === "fail";
+		const evidence = checkEvidence(entry, path, decided);
+		if (decided && known?.numbers && !evidence.some((e) => /\d/.test(String(e.observation)))) {
+			add("without_numbers", path, `${id} is measured: report the numbers`);
 		}
-		if (!(verdicts as readonly unknown[]).includes(entry.verdict)) continue;
-
-		if (entry.verdict === "pass" && notCaptured.includes(id)) {
-			add("pass_not_captured", path, `${id} passed, but the evidence does not show it`);
+		if ((verdict === "unknown" || verdict === "not_applicable") && !filled(entry.reason)) {
+			add("without_reason", path, `${id} is ${verdict} without a reason`);
 		}
-		if (entry.verdict === "unknown" && !filled(entry.missing_evidence)) {
-			add("unknown_without_reason", path, `${id} is unknown without saying what is missing`);
+		if (verdict === "pass" && notCaptured.includes(id)) {
+			add("pass_not_captured", path, `${id} passed, but the evidence pack cannot show it`);
 		}
-		if (entry.verdict !== "fail") continue;
-
-		if (overall === "pass" && known && isBlocking(known.severity)) {
-			add(
-				"overall_pass_with_blocking_failure",
-				"overall",
-				`is "pass" while ${id} (${known.severity}) failed`,
-			);
+		const found = Array.isArray(entry.problems) ? entry.problems.filter(isObject) : [];
+		if (verdict === "fail" && !found.length) {
+			add("fail_without_problem", path, `${id} failed without a problem`);
 		}
-		if (![entry.observation, entry.user_harm, entry.what_would_pass].every(filled)) {
-			add(
-				"fail_without_evidence",
-				path,
-				`${id} failed without an observation, the harm and what would pass`,
-			);
+		if (verdict !== "fail" && found.length) {
+			add("problem_without_fail", path, `${id} lists a problem but did not fail`);
 		}
-		const locations: unknown[] = Array.isArray(entry.locations) ? entry.locations : [];
-		if (!locations.length) add("fail_without_location", path, `${id} failed without a location`);
-		for (const [j, location] of locations.entries()) {
-			if (!isObject(location)) continue;
-			const at = `${path}.locations[${j}]`;
-			// The image gives the viewport and theme; `place` or an element gives the spot.
-			if (![location.place, location.tree_name, location.visible_text].some(filled)) {
-				add("fail_without_location", at, `${id} names no place or element`);
-			}
-			if (images && !images.has(location.image as number)) {
-				add("unknown_image", at, `there is no image ${String(location.image)}`);
-			}
-			if (
-				tree !== undefined &&
-				filled(location.visible_text) &&
-				!tree.includes(squash(location.visible_text))
-			) {
-				add("quote_not_in_tree", at, `"${location.visible_text}" is not in the tree`);
+		for (const [j, problem] of found.entries()) {
+			checkProblem(problem, `${path}.problems[${j}]`);
+			if (known?.floor && problem.severity === "minor") {
+				add(
+					"severity_below_floor",
+					`${path}.problems[${j}]`,
+					`${id} is a WCAG requirement: a failure is at least ${known.floor}`,
+				);
 			}
 		}
 	}
-	for (const id of requested) {
+	for (const id of criterionIds) {
 		if (!seen.has(id)) add("missing_criterion", "results", `${id} has no result`);
 	}
+	const uncovered: unknown[] = Array.isArray(answer.uncovered) ? answer.uncovered : [];
+	for (const [i, entry] of uncovered.entries()) {
+		if (!isObject(entry)) continue;
+		const path = `uncovered[${i}]`;
+		checkEvidence(entry, path, true);
+		checkProblem(entry, path);
+		if (!filled(entry.suggested_id)) add("shape", path, "suggest a rubric ID to add");
+	}
 	return problems;
+}
+
+export interface FoundProblem extends Problem {
+	/** The rubric ID, or `uncovered`. */
+	id: string;
+}
+
+export interface Review {
+	/** Only `pass` is a pass. */
+	verdict: "pass" | "fail" | "insufficient_evidence";
+	/** New blocker and major problems: why it failed. */
+	blocking: FoundProblem[];
+	/** New minor problems. They never fail the change. */
+	minor: FoundProblem[];
+	/** Problems that were there before. Report them for follow-up. */
+	existing: FoundProblem[];
+	uncovered: UncoveredProblem[];
+	unknown: string[];
+	/** Unknown criteria among those that apply (pass, fail and unknown). */
+	unknownShare: number;
+}
+
+/**
+ * The outcome of one answer. Code decides it, not the judge. It throws on an answer that
+ * `validateResult` rejects, so that no verdict comes from one.
+ */
+export function computeVerdict(answer: unknown, manifest?: EvidenceManifest): Review {
+	const invalid = validateResult(answer, manifest);
+	if (invalid.length) {
+		const list = invalid.map((p) => `${p.path || "answer"}: ${p.message}`).join("; ");
+		throw new Error(`the answer cannot be used: ${list}`);
+	}
+	const { results, uncovered } = answer as JudgeResult;
+	const found: FoundProblem[] = [
+		...results.flatMap((r) => r.problems.map((p) => ({ id: r.id, ...p }))),
+		...uncovered.map(({ severity, change, problem, fix, basis }) => ({
+			id: "uncovered",
+			severity,
+			change,
+			problem,
+			fix,
+			basis,
+		})),
+	].sort((a, b) => severities.indexOf(a.severity) - severities.indexOf(b.severity));
+	const added = found.filter((p) => p.change === "new");
+	const blocking = added.filter((p) => p.severity !== "minor");
+	const unknown = results.filter((r) => r.verdict === "unknown").map((r) => r.id);
+	const applicable = results.filter((r) => r.verdict !== "not_applicable").length;
+	const unknownShare = applicable ? unknown.length / applicable : 1;
+	return {
+		verdict: blocking.length
+			? "fail"
+			: unknownShare > UNKNOWN_SHARE_LIMIT
+				? "insufficient_evidence"
+				: "pass",
+		blocking,
+		minor: added.filter((p) => p.severity === "minor"),
+		existing: found.filter((p) => p.change === "existing"),
+		uncovered,
+		unknown,
+		unknownShare,
+	};
 }

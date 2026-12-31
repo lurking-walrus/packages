@@ -1,126 +1,167 @@
 import { describe, expect, it } from "vitest";
-import { checkResult } from "./check";
-import type { EvidenceBundle } from "./evidence";
-import { passingResult } from "./testing";
-
-const evidence: EvidenceBundle = {
-	route: "/dashboard",
-	images: [
-		{ number: 1, state: "filled", viewport: "desktop", theme: "light" },
-		{ number: 2, state: "filled", viewport: "phone", theme: "dark" },
-	],
-	tree: 'heading "Dashboard"\nbutton "OK"',
-};
+import { computeVerdict, validateResult } from "./check";
+import { criterionIds } from "./rubric";
+import type { Problem } from "./schema";
+import { completeManifest, passingResult } from "./testing";
 
 // biome-ignore lint/suspicious/noExplicitAny: fixtures break the answer on purpose.
 type Loose = any;
 
-const location = { image: 1, place: "top right of the card", visible_text: "OK", tree_name: null };
+const problem = (over: Partial<Problem> = {}): Problem => ({
+	severity: "major",
+	change: "new",
+	problem: "The label is cut off.",
+	fix: "The whole label shows.",
+	basis: null,
+	...over,
+});
 
-/** A valid answer, with one criterion's entry and anything else changed. */
 function answer(change: (result: Loose, entry: (id: string) => Loose) => void = () => {}) {
-	const result: Loose = passingResult("/dashboard");
-	change(result, (id) => result.results.find((r: Loose) => r.criterion === id));
+	const result: Loose = passingResult();
+	change(result, (id) => result.results.find((r: Loose) => r.id === id));
 	return result;
 }
 
-const fail = (entry: Loose) =>
-	Object.assign(entry, {
-		verdict: "fail",
-		observation: 'A button says "OK".',
-		locations: [{ ...location }],
-		user_harm: "The user cannot tell what will happen.",
-		what_would_pass: "The button names its action.",
-	});
+const fail = (entry: Loose, over: Partial<Problem> = {}) =>
+	Object.assign(entry, { verdict: "fail", problems: [problem(over)] });
+const unknown = (entry: Loose) =>
+	Object.assign(entry, { verdict: "unknown", evidence: [], reason: "not captured" });
+const uncovered = (over: Partial<Problem> = {}) => ({
+	...problem(over),
+	evidence: [{ file: "after-390-light.png", observation: "Two scrollbars." }],
+	suggested_id: "E15: one scroll region",
+});
+const codes = (result: unknown) => validateResult(result, completeManifest()).map((p) => p.code);
 
-const codes = (result: unknown, bundle = evidence) =>
-	checkResult(result, bundle).map((p) => p.code);
-
-describe("checkResult", () => {
-	it("accepts a fully valid answer, with passes and a located failure", () => {
+describe("validateResult", () => {
+	it("accepts a full answer", () => {
 		const result = answer((r, entry) => {
-			fail(entry("D4"));
-			Object.assign(entry("C3"), { verdict: "unknown", missing_evidence: "no error state" });
-			entry("F4").verdict = "not_applicable";
-			r.visual_changes = [{ image: 1, change: "New card", matches_intent: "yes" }];
-			r.uncovered_problems = [{ image: 2, problem: "Something else" }];
-			r.overall = "pass";
+			fail(entry("D4"), { severity: "minor" });
+			unknown(entry("C3"));
+			Object.assign(entry("C1"), { verdict: "not_applicable", evidence: [], reason: "no list" });
+			r.uncovered = [uncovered()];
 		});
-		expect(checkResult(result, { ...evidence, notCaptured: ["C3"] })).toEqual([]);
-		expect(checkResult(passingResult("/dashboard"))).toEqual([]);
+		expect(validateResult(result, completeManifest())).toEqual([]);
+		expect(validateResult(passingResult())).toEqual([]);
 	});
 
 	const rejections: [string, string, Parameters<typeof answer>[0]][] = [
-		["an unknown criterion ID", "unknown_criterion", (_, e) => (e("A1").criterion = "Z9")],
-		[
-			"a missing criterion",
-			"missing_criterion",
-			(r) => (r.results = r.results.filter((x: Loose) => x.criterion !== "B2")),
-		],
+		["a missing ID", "missing_criterion", (r) => r.results.pop()],
+		["a duplicate ID", "duplicate_criterion", (r) => r.results.push({ ...r.results[0] })],
+		["an unknown ID", "unknown_criterion", (_, e) => (e("A1").id = "Z9")],
 		["a verdict outside the four", "bad_verdict", (_, e) => (e("A1").verdict = "maybe")],
+		["a pass without evidence", "without_evidence", (_, e) => (e("A1").evidence = [])],
 		[
-			"a fail with no evidence",
-			"fail_without_evidence",
-			(_, e) => (fail(e("A1")).user_harm = null),
+			"a fail without evidence",
+			"without_evidence",
+			(_, e) => (fail(e("A1")).evidence = [{ file: "tree.txt", observation: " " }]),
 		],
-		["a fail with no location", "fail_without_location", (_, e) => (fail(e("A1")).locations = [])],
+		["an unknown without a reason", "without_reason", (_, e) => (unknown(e("A1")).reason = null)],
 		[
-			"a location with no place or element",
-			"fail_without_location",
-			(_, e) => (fail(e("A1")).locations = [{ ...location, place: " ", visible_text: null }]),
-		],
-		[
-			"a location on an image that does not exist",
-			"unknown_image",
-			(_, e) => (fail(e("A1")).locations[0].image = 9),
+			"not_applicable without a reason",
+			"without_reason",
+			(_, e) => (e("A1").verdict = "not_applicable"),
 		],
 		[
-			"a quote that is not in the tree",
-			"quote_not_in_tree",
-			(_, e) => (fail(e("A1")).locations[0].visible_text = "Cancel"),
+			"a measured pass without numbers",
+			"without_numbers",
+			(_, e) => (e("E6").evidence = [{ file: "tree.txt", observation: "Looks readable." }]),
 		],
-		["an answer for another route", "wrong_route", (r) => (r.route = "/settings")],
-		["an answer with no route", "shape", (r) => (r.route = "")],
+		["a fail without a problem", "fail_without_problem", (_, e) => (e("A1").verdict = "fail")],
+		["a pass with a problem", "problem_without_fail", (_, e) => (e("A1").problems = [problem()])],
 		[
-			"a criterion answered twice",
-			"duplicate_criterion",
-			(r) => r.results.push({ ...r.results[0] }),
-		],
-		[
-			"a criterion nobody asked for",
-			"unrequested_criterion",
-			(r) => r.results.push({ ...r.results[0], criterion: "J3" }),
+			"a minor WCAG failure",
+			"severity_below_floor",
+			(_, e) => fail(e("E6"), { severity: "minor" }),
 		],
 		[
-			"an unknown without a reason",
-			"unknown_without_reason",
-			(_, e) => (e("A1").verdict = "unknown"),
+			"existing with no basis",
+			"existing_without_basis",
+			(_, e) => fail(e("A1"), { change: "existing" }),
 		],
-		["a missing field", "shape", (_, e) => delete e("A1").observation],
-		["a field the schema lacks", "shape", (r) => (r.score = 9)],
-		["a wrong type", "shape", (r) => (r.results[0].locations = null)],
+		["a file outside the pack", "unknown_file", (_, e) => (e("A1").evidence[0].file = "x.png")],
+		[
+			"an uncovered problem with no suggestion",
+			"shape",
+			(r) => (r.uncovered = [{ ...uncovered(), suggested_id: "" }]),
+		],
+		["another rubric version", "shape", (r) => (r.rubric_version = "0")],
+		["a missing field", "shape", (_, e) => delete e("A1").reason],
+		["an extra field", "shape", (r) => (r.score = 9)],
 	];
 	it.each(rejections)("rejects %s", (_, code, change) => {
 		expect(codes(answer(change))).toContain(code);
 	});
 
-	it("rejects a pass on a criterion that was not captured", () => {
-		expect(codes(answer(), { ...evidence, notCaptured: ["C3"] })).toEqual(["pass_not_captured"]);
+	it("rejects a pass the evidence pack cannot show", () => {
+		const manifest = { ...completeManifest(), diff: null };
+		const result = passingResult("tree.txt");
+		expect(validateResult(result, manifest).map((p) => p.code)).toContain("pass_not_captured");
 	});
 
-	it.each([
-		["D3", "blocker"],
-		["D1", "major"],
-	])("rejects an overall pass while %s (%s) failed", (id) => {
-		const result = answer((r, entry) => {
-			fail(entry(id));
-			r.overall = "pass";
+	it("rejects a broken manifest and a non-object", () => {
+		const manifest = { ...completeManifest(), screens: [] };
+		expect(validateResult(passingResult(), manifest).map((p) => p.code)).toContain("bad_manifest");
+		expect(validateResult("looks good").map((p) => p.code)).toEqual(["shape"]);
+	});
+});
+
+describe("computeVerdict", () => {
+	it("passes a clean answer", () => {
+		expect(computeVerdict(passingResult())).toMatchObject({ verdict: "pass", unknownShare: 0 });
+	});
+
+	it.each(["blocker", "major"] as const)("fails on a new %s", (severity) => {
+		const review = computeVerdict(answer((_, e) => fail(e("A1"), { severity })));
+		expect(review).toMatchObject({ verdict: "fail", blocking: [{ id: "A1", severity }] });
+	});
+
+	it("passes on new minor problems", () => {
+		const review = computeVerdict(answer((_, e) => fail(e("A1"), { severity: "minor" })));
+		expect(review).toMatchObject({ verdict: "pass", minor: [{ id: "A1" }] });
+	});
+
+	it("passes when every problem existed before, and reports them", () => {
+		const old = { change: "existing", basis: "before-390-light.png" } as const;
+		const review = computeVerdict(
+			answer((r, e) => {
+				fail(e("A1"), { ...old, severity: "blocker" });
+				r.uncovered = [uncovered(old)];
+			}),
+		);
+		expect(review.verdict).toBe("pass");
+		expect(review.existing.map((p) => p.id)).toEqual(["A1", "uncovered"]);
+	});
+
+	it("fails on an uncovered major", () => {
+		const review = computeVerdict(answer((r) => (r.uncovered = [uncovered()])));
+		expect(review).toMatchObject({ verdict: "fail", blocking: [{ id: "uncovered" }] });
+	});
+
+	const unknowns = (count: number, notApplicable = 0) =>
+		answer((r) => {
+			for (const entry of r.results.slice(0, count)) unknown(entry);
+			for (const entry of r.results.slice(count, count + notApplicable)) {
+				Object.assign(entry, { verdict: "not_applicable", evidence: [], reason: "none here" });
+			}
 		});
-		expect(codes(result)).toEqual(["overall_pass_with_blocking_failure"]);
+
+	it("needs more than a fifth unknown to call the evidence insufficient", () => {
+		const fifth = Math.floor(criterionIds.length * 0.2);
+		expect(computeVerdict(unknowns(fifth)).verdict).toBe("pass");
+		expect(computeVerdict(unknowns(fifth + 1)).verdict).toBe("insufficient_evidence");
+		// Not applicable criteria do not dilute the share.
+		expect(computeVerdict(unknowns(fifth, 10)).verdict).toBe("insufficient_evidence");
+		expect(computeVerdict(unknowns(0, criterionIds.length)).verdict).toBe("insufficient_evidence");
 	});
 
-	it("rejects something that is not an object", () => {
-		expect(codes("looks good")).toEqual(["shape"]);
-		expect(codes(null)).toEqual(["shape"]);
+	it("fails rather than asking for evidence when something is already wrong", () => {
+		const result = unknowns(20);
+		fail(result.results[30]);
+		expect(computeVerdict(result).verdict).toBe("fail");
+	});
+
+	it("gives no verdict for an answer it cannot trust", () => {
+		expect(() => computeVerdict(answer((r) => r.results.pop()))).toThrow("cannot be used");
 	});
 });

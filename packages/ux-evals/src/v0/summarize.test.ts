@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { JudgeResult, Verdict } from "./schema";
 import { summarize } from "./summarize";
-import { passingResult } from "./testing";
+import { passingResultV0 } from "./testing";
 
 function run(id: "D3" | "D4" | "G1", verdict: Verdict): JudgeResult {
-	const result = passingResult("/dashboard", [id]);
+	const result = passingResultV0("/dashboard", [id]);
 	result.results[0]!.verdict = verdict;
 	return result;
 }
@@ -45,7 +45,7 @@ describe("summarize", () => {
 	});
 
 	it("refuses runs it cannot combine", () => {
-		const other = passingResult("/settings", ["D3"]);
+		const other = passingResultV0("/settings", ["D3"]);
 		expect(() => summarize([run("D3", "pass"), other])).toThrow("different routes");
 		expect(() => runs("pass", "pass", "pass", "pass")).toThrow("at most 3");
 	});

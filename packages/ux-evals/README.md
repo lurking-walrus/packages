@@ -4,16 +4,15 @@ Evaluate a page's UI and UX with an AI judge that did not build it. Code measure
 can measure; a separate judge answers each written criterion with pass, fail, not applicable
 or unknown, with evidence. It never gives a score.
 
-**This is a first version.** The rubric and the prompt have not been calibrated: nobody has
-measured how often the judge misses a defect or blocks a good page. Do not let it block a
-merge on its own until that is done.
+**Not calibrated yet.** Nobody has measured how often the judge misses a defect or blocks a
+good change.
 
 | Layer | What it does | In this package |
 | --- | --- | --- |
 | L0 static | Code guards over the source | not yet |
 | L1 measured | Contrast, overflow, focus, target size in a browser | not yet |
 | L2 picture diff | Screenshots before and after a change | not yet |
-| L3 judge | A separate agent reads the evidence and the rubric | rubric, prompt, schema, checker |
+| L3 judge | A separate agent reviews a change from evidence | rubric, prompt, schema, checkers |
 | L4 calibration | The judge is tested on pages with known defects | not yet |
 
 It calls no model, opens no browser and takes no screenshot, and has no dependency.
@@ -29,71 +28,71 @@ Node 24 or newer.
 | Entry point | Use it for |
 | --- | --- |
 | `@kornorg/ux-evals` | the rubric, prompt, schema and checks |
-| `@kornorg/ux-evals/testing` | your tests: is the evidence complete |
-| `@kornorg/ux-evals/rubric.md` | the rubric to read |
+| `@kornorg/ux-evals/testing` | your tests: is the evidence pack complete |
+| `@kornorg/ux-evals/rubric.md` | the rubric to read, with its UI standard and WCAG mapping |
+| `@kornorg/ux-evals/rubric.json` | the rubric as data |
 
-## Using it by hand
+## The evidence pack
 
-The agent that runs the work (the orchestrator) does this today:
+The judge gets files and a manifest (`EvidenceManifest`) that describes them:
 
-1. Takes screenshots of the route, at phone and desktop width, in light and dark, for each
-   state. Saves the accessibility tree and what it measured.
-2. Builds the prompt.
+- For each changed screen, pictures at 390 and 1280 wide, in light and dark, of its default
+  state and of its loading, empty, error, focused and invalid states where they exist. The
+  manifest says for each of the five whether it exists.
+- Every picture is taken after animations end (`animations_finished`).
+- For a screen that existed before, before pictures of its default state too.
+- The accessibility tree of each screen, and the diff.
+- Optionally, measurements made by code (contrast ratios, target sizes, scroll widths).
 
-   ```ts
-   import { judgePrompt } from "@kornorg/ux-evals";
+`validateManifest` rejects a malformed manifest and lists what is missing. A missing item makes
+the criteria that need it `unknown`: the checker rejects a `pass` on them. It reads no file, so
+check that the files exist.
 
-   const evidence = {
-   	route: "/dashboard",
-   	pagePurpose: "See what needs attention today.",
-   	statesRequired: ["filled"],
-   	images: [
-   		{ number: 1, state: "filled", viewport: "desktop", theme: "light", file: "1.png" },
-   		{ number: 2, state: "filled", viewport: "phone", theme: "dark", file: "2.png" },
-   	],
-   	tree,
-   	facts,
-   };
-   const { system, user } = judgePrompt(evidence);
-   ```
+## A review
 
-3. Starts a fresh judge agent that did not write the code. It gets the prompt, the pictures
-   and `resultSchema`, and nothing else: no code, no chat, no reasons from the builder.
-4. Checks the answer. Any problem means the answer is not used.
+```ts
+import { computeVerdict, judgePrompt, resultSchema, validateManifest } from "@kornorg/ux-evals";
 
-   ```ts
-   import { checkResult, summarize } from "@kornorg/ux-evals";
+const { errors, missing } = validateManifest(manifest);
+const { system, user } = judgePrompt({ manifest, description });
+// Give a fresh judge the prompt, resultSchema and the files. Parse its JSON answer.
+const review = computeVerdict(answer, manifest); // throws on an answer it cannot trust
+```
 
-   const problems = checkResult(answer, {
-   	route: evidence.route,
-   	images: evidence.images,
-   	tree: evidence.tree,
-   	notCaptured: ["C1", "C2", "C3"], // there is no empty, loading or error state
-   });
-   const first = summarize([answer]);
-   ```
+The judge is never the author, changes nothing, and is told nothing by the author beyond the
+pull request description.
 
-5. While `overall` is `needs_votes`, asks two more fresh judges only about `needsVotes`
-   (`criteria` in both calls above), not telling them the first verdict, then calls
-   `summarize([first, second, third])`. A blocker or major failure counts if 2 of 3 say fail.
-6. Sends the confirmed findings back to the builder.
+### The verdict
 
-For a journey, give a fresh agent with a browser `journeyPrompt({ goal, maxSteps })`, and check
-its answer with `criteria: journeyCriteria`. Code, not the judge, decides J1 (the goal was
-reached) and J2 (within the step limit); `summarize` does not include them.
+| Verdict | When |
+| --- | --- |
+| `fail` | any `new` problem is a blocker or major, from a criterion or from `uncovered` |
+| `insufficient_evidence` | otherwise, when more than 20% of the criteria that apply are `unknown` (also when none applies) |
+| `pass` | otherwise |
 
-## What the checker rejects
+Only `pass` is a pass. `existing` problems never fail a change: file them for follow-up. A
+judge run that was refused or cut off did not happen.
 
-An unknown, missing, repeated or unasked criterion; a verdict outside the four; a failure
-without an observation, the harm, what would pass, or a place; a picture that does not exist;
-quoted text that is not in the tree; an unknown that does not say what is missing; a pass on
-something the evidence does not show; and an `overall: "pass"` recorded while a blocker or
-major criterion failed.
+The 20% limit (`UNKNOWN_SHARE_LIMIT`) lets a few criteria stay open, such as motion or
+announcements that pictures cannot show, but not a whole kind of evidence on top of them.
+`not_applicable` criteria are left out of the share so that they do not dilute it. It is a
+starting value, to be revised with calibration.
 
-It cannot know whether the model stopped normally. If the answer was refused or cut off, treat
-the review as not run, never as a pass.
+### The fix loop
+
+1. At most three fix rounds (`MAX_FIX_ROUNDS`). After that the orchestrator decides: a smaller
+   change, a stronger builder, or accept with a recorded reason.
+2. A fix round's changes are re-judged in full, with fresh evidence and a fresh judge.
+3. Prefer deleting custom behaviour over adding more.
+4. A cause in shared tokens or a shared component goes to its own change.
+
+## Version 0
+
+Version 0 (route review by sections A to G, journeys J, voting with `summarizeV0`) is kept
+under names ending in `V0`, and in `rubric-v0.md`. Version 1 has no journey criteria: they need
+a live run, so use `journeyPromptV0` for them.
 
 ## Upgrade and stop using it
 
 A criterion ID keeps its meaning. Read the CHANGELOG before upgrading: a new criterion can
-fail a page that passed. To stop, remove the dependency; it stores nothing.
+fail a change that passed. To stop, remove the dependency; it stores nothing.

@@ -1,8 +1,33 @@
-// The rubric, version 0. It has not been calibrated yet. rubric.md is generated from this
-// file: run `pnpm rubric:md` after a change.
+// The rubric, version 1: the default. It has not been calibrated yet. rubric.md and
+// rubric.json are generated from this file: run `pnpm rubric:md` after a change.
 
-export type Severity = "blocker" | "major" | "minor" | "comment";
-export type EvidenceKind = "pictures" | "tree" | "facts" | "journey";
+export type Severity = "blocker" | "major" | "minor";
+
+export const severities = ["blocker", "major", "minor"] as const;
+
+/** Severity follows from what happens to a user, not from how it feels to the judge. */
+export const severityDefinitions = {
+	blocker: "Data loss, a task cannot be completed, or content is unreadable.",
+	major:
+		"In ordinary use a user is blocked from, or likely to miss, something they need; or a WCAG 2.2 level AA (or A) requirement fails.",
+	minor: "Everything else, including edge cases.",
+} as const satisfies Record<Severity, string>;
+
+/** What a criterion needs from the evidence pack. A missing item makes it unknown. */
+export type EvidenceKey =
+	| "shots"
+	| "phone"
+	| "desktop"
+	| "light"
+	| "dark"
+	| "loading"
+	| "empty"
+	| "error"
+	| "focused"
+	| "invalid"
+	| "before"
+	| "tree"
+	| "diff";
 
 export interface Criterion {
 	/** Stable: a changed meaning gets a new ID, and a retired ID is not reused. */
@@ -10,450 +35,403 @@ export interface Criterion {
 	section: string;
 	/** A yes/no question. Yes means pass. */
 	text: string;
-	/** What a failure does. `comment` never blocks. */
-	severity: Severity;
-	needs: readonly EvidenceKind[];
-	/** `code` criteria are measured, and never asked of the judge. */
-	decidedBy: "judge" | "code";
-	/** N1 to N10 are Nielsen's heuristics; DS is the design system. */
-	source: string;
+	needs: readonly EvidenceKey[];
+	/** What to measure. A pass or fail must report the numbers when `numbers` is true. */
+	measure?: string;
+	numbers?: boolean;
+	/** The lowest severity a failure may have: the question is a WCAG level A or AA requirement. */
+	floor?: "major";
+	/** Rule numbers in the UI standard of @kornorg/design-system (docs/UI-STANDARD.md). */
+	ui: readonly string[];
+	/** WCAG 2.2 success criteria. Empty for our own rules. */
+	wcag: readonly string[];
 }
 
-export const rubricVersion = "0";
+export const rubricVersion = "1";
 
 export const sections = [
-	{
-		id: "A",
-		title: "Purpose and hierarchy",
-		note: "",
-	},
-	{
-		id: "B",
-		title: "Consistency with the design system",
-		note: "",
-	},
-	{
-		id: "C",
-		title: "States",
-		note: "Use only the states in the evidence. If a required state is missing, answer `unknown` and name it.",
-	},
-	{
-		id: "D",
-		title: "Forms and risky actions",
-		note: "",
-	},
-	{
-		id: "E",
-		title: "Readability and access",
-		note: "Contrast, target size, focus and overflow are measured in L1. Do not judge them here.",
-	},
-	{
-		id: "F",
-		title: "Variants",
-		note: "",
-	},
-	{
-		id: "G",
-		title: "Taste: comment only, never blocks",
-		note: "",
-	},
-	{
-		id: "J",
-		title: "Journeys: from the live run",
-		note: "---",
-	},
+	{ id: "A", title: "Purpose and hierarchy" },
+	{ id: "B", title: "Consistency" },
+	{ id: "C", title: "States" },
+	{ id: "D", title: "Forms and risky actions" },
+	{ id: "E", title: "Readability and access" },
+	{ id: "F", title: "Variants" },
+	{ id: "H", title: "Look and feel" },
 ] as const;
 
-export const rubric = [
-	{
-		id: "A1",
-		section: "A",
-		text: "Does a visible heading or title say what this page is?",
-		severity: "major",
-		needs: ["pictures", "tree"],
-		decidedBy: "judge",
-		source: "N1",
-	},
-	{
-		id: "A2",
-		section: "A",
-		text: "If the page has a main task, does exactly one action stand out as primary in each view or dialog?",
-		severity: "major",
-		needs: ["pictures"],
-		decidedBy: "judge",
-		source: "N8, DS",
-	},
-	{
-		id: "A3",
-		section: "A",
-		text: "Is the main content or action visible without scrolling at desktop size?",
-		severity: "minor",
-		needs: ["pictures"],
-		decidedBy: "judge",
-		source: "N8",
-	},
-	{
-		id: "A4",
-		section: "A",
-		text: "Can you see where you are: an active menu item, breadcrumb or back link? (n/a on single-page flows)",
-		severity: "major",
-		needs: ["pictures", "tree"],
-		decidedBy: "judge",
-		source: "N1, N3",
-	},
-	{
-		id: "A5",
-		section: "A",
-		text: "Are related items grouped, with more space between groups than inside them?",
-		severity: "minor",
-		needs: ["pictures"],
-		decidedBy: "judge",
-		source: "N8",
-	},
-	{
-		id: "B1",
-		section: "B",
-		text: "Do buttons with the same role look the same on the page (shape, height, color)?",
-		severity: "major",
-		needs: ["pictures"],
-		decidedBy: "judge",
-		source: "N4, DS",
-	},
-	{
-		id: "B2",
-		section: "B",
-		text: "Do inputs, cards, tables and badges match the design-system reference picture?",
-		severity: "major",
-		needs: ["pictures"],
-		decidedBy: "judge",
-		source: "DS",
-	},
-	{
-		id: "B3",
-		section: "B",
-		text: "Do edges of stacked or side-by-side blocks line up?",
-		severity: "minor",
-		needs: ["pictures"],
-		decidedBy: "judge",
-		source: "DS",
-	},
-	{
-		id: "B4",
-		section: "B",
-		text: "Is there one font family, with heading levels that step down in size?",
-		severity: "minor",
-		needs: ["pictures", "tree"],
-		decidedBy: "judge",
-		source: "DS",
-	},
-	{
-		id: "B5",
-		section: "B",
-		text: "Do icons share one style, and does each match its meaning?",
-		severity: "minor",
-		needs: ["pictures"],
-		decidedBy: "judge",
-		source: "N4",
-	},
-	{
-		id: "B6",
-		section: "B",
-		text: "Is the same thing called by the same name throughout the page?",
-		severity: "minor",
-		needs: ["pictures", "tree"],
-		decidedBy: "judge",
-		source: "N4",
-	},
-	{
-		id: "C1",
-		section: "C",
-		text: "Empty state: does it say what will appear here, and offer a next step?",
-		severity: "major",
-		needs: ["pictures"],
-		decidedBy: "judge",
-		source: "N1",
-	},
-	{
-		id: "C2",
-		section: "C",
-		text: "Loading state: is there a visible sign of work that keeps the page layout?",
-		severity: "major",
-		needs: ["pictures"],
-		decidedBy: "judge",
-		source: "N1",
-	},
-	{
-		id: "C3",
-		section: "C",
-		text: "Error state: does it say in plain words what went wrong and what to do?",
-		severity: "major",
-		needs: ["pictures"],
-		decidedBy: "judge",
-		source: "N9",
-	},
-	{
-		id: "C4",
-		section: "C",
-		text: "Is the page free of raw errors, stack traces, `undefined`, `null`, `NaN` and placeholder text?",
-		severity: "blocker",
-		needs: ["pictures", "tree"],
-		decidedBy: "judge",
-		source: "N2, N9",
-	},
-	{
-		id: "C5",
-		section: "C",
-		text: "After a completed action, does the page confirm it?",
-		severity: "major",
-		needs: ["pictures", "tree"],
-		decidedBy: "judge",
-		source: "N1",
-	},
-	{
-		id: "C6",
-		section: "C",
-		text: "Do disabled controls look disabled, with the reason visible or nearby?",
-		severity: "minor",
-		needs: ["pictures", "tree"],
-		decidedBy: "judge",
-		source: "N5",
-	},
-	{
-		id: "D1",
-		section: "D",
-		text: "Does every field have a visible label that is not only a placeholder?",
-		severity: "major",
-		needs: ["pictures", "tree"],
-		decidedBy: "judge",
-		source: "WCAG 3.3.2",
-	},
-	{
-		id: "D2",
-		section: "D",
-		text: "Do field errors sit beside their field and say how to fix it?",
-		severity: "major",
-		needs: ["pictures", "tree"],
-		decidedBy: "judge",
-		source: "WCAG 3.3.1, 3.3.3",
-	},
-	{
-		id: "D3",
-		section: "D",
-		text: "Does a destructive action look different from the primary one, and ask for confirmation or offer undo?",
-		severity: "blocker",
-		needs: ["pictures", "tree"],
-		decidedBy: "judge",
-		source: "N3, N5",
-	},
-	{
-		id: "D4",
-		section: "D",
-		text: 'Does each button say what it does ("Save changes", not "OK" or "Submit")?',
-		severity: "minor",
-		needs: ["pictures", "tree"],
-		decidedBy: "judge",
-		source: "N2",
-	},
-	{
-		id: "E1",
-		section: "E",
-		text: "Is all text readable, with none cut off, overlapped or hidden in any variant?",
-		severity: "blocker",
-		needs: ["pictures"],
-		decidedBy: "judge",
-		source: "N8",
-	},
-	{
-		id: "E2",
-		section: "E",
-		text: "Is meaning never carried by color alone?",
-		severity: "major",
-		needs: ["pictures"],
-		decidedBy: "judge",
-		source: "WCAG 1.4.1",
-	},
-	{
-		id: "E3",
-		section: "E",
-		text: "Do link and button names make sense when read alone in the tree?",
-		severity: "major",
-		needs: ["tree"],
-		decidedBy: "judge",
-		source: "WCAG 2.4.4",
-	},
-	{
-		id: "E4",
-		section: "E",
-		text: "Does the reading order in the tree match the visual order?",
-		severity: "major",
-		needs: ["pictures", "tree"],
-		decidedBy: "judge",
-		source: "WCAG 1.3.2",
-	},
-	{
-		id: "E5",
-		section: "E",
-		text: "Is the wording plain, without internal terms, codes or IDs that a user would not know?",
-		severity: "major",
-		needs: ["pictures"],
-		decidedBy: "judge",
-		source: "N2",
-	},
-	{
-		id: "F1",
-		section: "F",
-		text: "Phone: is the content rearranged for the width, not just shrunk or squeezed?",
-		severity: "major",
-		needs: ["pictures"],
-		decidedBy: "judge",
-		source: "DS",
-	},
-	{
-		id: "F2",
-		section: "F",
-		text: "Phone: can you still reach every main action seen on desktop?",
-		severity: "blocker",
-		needs: ["pictures", "tree"],
-		decidedBy: "judge",
-		source: "N7",
-	},
-	{
-		id: "F3",
-		section: "F",
-		text: "Dark: does every panel, image, icon and border fit the dark theme?",
-		severity: "major",
-		needs: ["pictures"],
-		decidedBy: "judge",
-		source: "DS",
-	},
-	{
-		id: "F4",
-		section: "F",
-		text: "Does each visual change match the stated intent, with nothing else changed? (only with a diff)",
-		severity: "major",
-		needs: ["pictures"],
-		decidedBy: "judge",
-		source: "process",
-	},
-	{
-		id: "G1",
-		section: "G",
-		text: 'Does the page look closer to the owner\'s "good" examples than to the "bad" ones?',
-		severity: "comment",
-		needs: ["pictures"],
-		decidedBy: "judge",
-		source: "",
-	},
-	{
-		id: "G2",
-		section: "G",
-		text: "Is there at least one deliberate choice that makes this product recognizable?",
-		severity: "comment",
-		needs: ["pictures"],
-		decidedBy: "judge",
-		source: "",
-	},
-	{
-		id: "J1",
-		section: "J",
-		text: "Was the goal reached? (decided by code)",
-		severity: "blocker",
-		needs: ["journey"],
-		decidedBy: "code",
-		source: "",
-	},
-	{
-		id: "J2",
-		section: "J",
-		text: "Was it reached within the step limit? (decided by code)",
-		severity: "major",
-		needs: ["journey"],
-		decidedBy: "code",
-		source: "",
-	},
-	{
-		id: "J3",
-		section: "J",
-		text: "Was the next step always visible, with no guessing or typed URLs?",
-		severity: "major",
-		needs: ["journey"],
-		decidedBy: "judge",
-		source: "",
-	},
-	{
-		id: "J4",
-		section: "J",
-		text: "Did every action give visible feedback?",
-		severity: "major",
-		needs: ["journey"],
-		decidedBy: "judge",
-		source: "",
-	},
-	{
-		id: "J5",
-		section: "J",
-		text: "Could you go back or cancel at each step without losing work?",
-		severity: "major",
-		needs: ["journey"],
-		decidedBy: "judge",
-		source: "",
-	},
-	{
-		id: "J6",
-		section: "J",
-		text: "Was every request for information needed at that point?",
-		severity: "minor",
-		needs: ["journey"],
-		decidedBy: "judge",
-		source: "",
-	},
-] as const satisfies readonly Criterion[];
+type Row = [
+	id: string,
+	text: string,
+	needs: EvidenceKey[],
+	ui: string[],
+	wcag: string[],
+	extra?: Pick<Criterion, "measure" | "numbers" | "floor">,
+];
 
-export type CriterionId = (typeof rubric)[number]["id"];
-export type JudgeCriterionId = Exclude<CriterionId, "J1" | "J2">;
+const rows: Row[] = [
+	[
+		"A1",
+		"Does a visible heading or title say what this screen is?",
+		["shots", "tree"],
+		["1.9"],
+		["2.4.2"],
+	],
+	[
+		"A2",
+		"Where there is a main task, does exactly one action stand out as primary in each view or dialog?",
+		["shots"],
+		["1.10"],
+		[],
+	],
+	[
+		"A3",
+		"Is the main content or action visible without scrolling at 1280 wide?",
+		["desktop"],
+		["1.11"],
+		[],
+	],
+	[
+		"A4",
+		"Can you see where you are: an active menu item, breadcrumb or back link? (not_applicable on single-page flows)",
+		["shots", "tree"],
+		["1.8"],
+		[],
+	],
+	[
+		"A5",
+		"Are related items grouped, with more space between groups than inside them?",
+		["shots"],
+		["1.12"],
+		[],
+	],
+	[
+		"B1",
+		"Do buttons with the same role look the same (variant, shape, height, colour)?",
+		["shots"],
+		["3.5"],
+		[],
+	],
+	[
+		"B2",
+		"Do inputs, cards, tables and badges look like the library's components in this product's theme?",
+		["shots", "diff"],
+		["2.1", "3.6"],
+		[],
+	],
+	["B3", "Do edges of stacked or side-by-side blocks line up?", ["shots"], ["1.13"], []],
+	[
+		"B4",
+		"Is there one font family, with heading levels that step down in size?",
+		["shots", "tree"],
+		["3.4"],
+		[],
+	],
+	["B5", "Do icons share one style, and does each match its meaning?", ["shots"], ["3.7"], []],
+	[
+		"B6",
+		"Is the same thing called by the same name everywhere, in sentence case?",
+		["shots", "tree"],
+		["3.8", "8.1"],
+		["3.2.4"],
+	],
+	[
+		"C1",
+		"Empty state: does it say what will appear here, and offer a next step?",
+		["empty"],
+		["5.3"],
+		[],
+	],
+	[
+		"C2",
+		"Loading state: is there a sign of work that keeps the page layout?",
+		["loading"],
+		["5.1"],
+		[],
+	],
+	[
+		"C3",
+		"Error state: does it say in plain words what went wrong and what to do, and stay on the page?",
+		["error"],
+		["5.2", "5.11", "8.3"],
+		[],
+	],
+	[
+		"C4",
+		"Is the screen free of raw errors, stack traces, `undefined`, `null`, `NaN` and placeholder text?",
+		["shots", "tree"],
+		["5.4", "8.4"],
+		[],
+	],
+	[
+		"C5",
+		"Does a completed action get a visible confirmation, and does a button that starts slow work show progress and refuse a second press?",
+		["shots", "diff"],
+		["5.6", "5.7"],
+		[],
+	],
+	[
+		"C6",
+		"Do disabled controls look disabled, with the reason visible or nearby?",
+		["shots", "tree"],
+		["5.9"],
+		[],
+	],
+	[
+		"D1",
+		"Does every field have a visible label that is not only a placeholder?",
+		["shots", "tree"],
+		["6.1"],
+		["3.3.2"],
+		{ floor: "major" },
+	],
+	[
+		"D2",
+		"Is each field error text with an icon, beside its field, saying how to fix it?",
+		["invalid", "tree"],
+		["6.2", "6.3"],
+		["3.3.1", "3.3.3"],
+	],
+	[
+		"D3",
+		"Does a destructive action look different from the primary one, and ask for confirmation or offer undo?",
+		["shots", "diff"],
+		["5.10", "6.7"],
+		["3.3.4"],
+	],
+	[
+		"D4",
+		'Does each button say what it does ("Save changes", not "OK" or "Submit")?',
+		["shots", "tree"],
+		["6.8"],
+		[],
+	],
+	[
+		"E1",
+		"Is all content readable at 390 and 1280 wide, with nothing cut off, overlapped or hidden and no sideways scroll?",
+		["phone", "desktop"],
+		["1.1", "1.2", "1.5", "3.2"],
+		["1.4.4", "1.4.10", "1.4.12"],
+		{ measure: "Page scrollWidth against clientWidth at 390 wide.", numbers: true },
+	],
+	[
+		"E2",
+		"Is state and meaning never shown by colour alone?",
+		["shots"],
+		["2.6", "6.4"],
+		["1.4.1"],
+		{ floor: "major" },
+	],
+	[
+		"E3",
+		"Do controls have names, and do link and button names make sense read alone?",
+		["tree"],
+		["4.7", "4.8"],
+		["2.4.4", "4.1.2"],
+		{ floor: "major" },
+	],
+	[
+		"E4",
+		"Does the reading order in the tree match the visual order?",
+		["shots", "tree"],
+		["4.6"],
+		["1.3.2"],
+		{ floor: "major" },
+	],
+	[
+		"E5",
+		"Is the wording plain, without internal terms, codes or IDs that a user would not know?",
+		["shots"],
+		["8.2"],
+		[],
+	],
+	[
+		"E6",
+		"Is text on page and card surfaces at least 4.5:1 (3:1 for large text), in light and dark?",
+		["light", "dark"],
+		["2.2"],
+		["1.4.3"],
+		{ measure: "Contrast ratio of the weakest text in each theme.", numbers: true, floor: "major" },
+	],
+	[
+		"E7",
+		"Is text on coloured fills (buttons, badges, banners, selected and hovered items) at least 4.5:1 (3:1 for large text), in light and dark?",
+		["light", "dark"],
+		["2.2", "2.8"],
+		["1.4.3"],
+		{
+			measure: "Contrast ratio of text against its fill in each theme.",
+			numbers: true,
+			floor: "major",
+		},
+	],
+	[
+		"E8",
+		"Are control boundaries, and icons and marks that carry meaning, at least 3:1 against what is next to them?",
+		["light", "dark"],
+		["2.3", "2.4"],
+		["1.4.11"],
+		{
+			measure: "Contrast ratio of the weakest border or graphic in each theme.",
+			numbers: true,
+			floor: "major",
+		},
+	],
+	[
+		"E9",
+		"Is the focus indicator visible on every focused control, at least 3:1, in every state, and not hidden behind other content?",
+		["focused"],
+		["2.5", "4.1", "4.2", "4.3"],
+		["1.4.11", "2.4.7", "2.4.11"],
+		{
+			measure: "Contrast ratio of the focus indicator against adjacent colours.",
+			numbers: true,
+			floor: "major",
+		},
+	],
+	[
+		"E10",
+		"Can every control be reached and used by keyboard, in an order that matches the screen, without getting stuck?",
+		["tree", "diff", "focused"],
+		["4.4", "4.5", "4.6", "4.11"],
+		["2.1.1", "2.1.2", "2.4.3"],
+		{ floor: "major" },
+	],
+	[
+		"E11",
+		"Is every pointer target at least 24 by 24 CSS px, or within a WCAG spacing or inline exception?",
+		["phone"],
+		["4.9", "4.10"],
+		["2.5.8"],
+		{
+			measure: "Width and height in CSS px of the smallest target.",
+			numbers: true,
+			floor: "major",
+		},
+	],
+	[
+		"E12",
+		"With reduced motion requested, does nothing slide, zoom, spin or pulse, and do transitions stay at 200 ms or less?",
+		["diff"],
+		["7.1", "7.2"],
+		[],
+		{ measure: "Read the supplied measurement or the motion classes in the diff." },
+	],
+	[
+		"E13",
+		"Do dialogs, sheets and menus fit a 390 wide screen, with their title and actions reachable?",
+		["phone"],
+		["1.1"],
+		["1.4.10"],
+	],
+	[
+		"E14",
+		"Are toasts, status messages and errors announced to assistive technology without moving focus?",
+		["tree", "diff"],
+		["5.8"],
+		["4.1.3"],
+		{ floor: "major" },
+	],
+	[
+		"F1",
+		"At 390 wide, is the content rearranged for the width, not just shrunk or squeezed?",
+		["phone"],
+		["1.3"],
+		[],
+	],
+	[
+		"F2",
+		"At 390 wide, can you still reach every main action seen at 1280?",
+		["phone", "desktop", "tree"],
+		["1.4"],
+		[],
+	],
+	[
+		"F3",
+		"In dark mode, does every panel, image, icon and border fit the dark theme?",
+		["dark"],
+		["2.7"],
+		[],
+	],
+	[
+		"F4",
+		"Does each visual change match the stated intent, with nothing else changed? (not_applicable when nothing existing changed)",
+		["before", "diff"],
+		["9.2"],
+		[],
+	],
+	[
+		"H1",
+		"Does the changed screen look finished and at home in the product? Pass: what matters most is noticed first; spacing has the same rhythm as neighbouring screens; new or changed parts have the same weight, density and style as what is around them; nothing looks broken. Fail: you name the element, which of these four it breaks, and the neighbour or screen you compared it with. A preference of yours is not a fail.",
+		["shots"],
+		["1.12", "3.9"],
+		[],
+	],
+];
 
-const ids = (keep: (c: Criterion) => boolean) =>
-	rubric.filter(keep).map((c) => c.id as JudgeCriterionId);
+export const rubric: readonly Criterion[] = rows.map(([id, text, needs, ui, wcag, extra]) => ({
+	id,
+	section: id.slice(0, 1),
+	text,
+	needs,
+	ui,
+	wcag,
+	...extra,
+}));
 
-/** Every criterion a judge may be asked about. */
-export const judgeCriteria = ids((c) => c.decidedBy === "judge");
-/** What one screen review of a route answers: sections A to F. */
-export const screenCriteria = ids((c) => "ABCDEF".includes(c.section));
-/** What a judge answers from its notes after a journey. J1 and J2 are decided by code. */
-export const journeyCriteria = ids((c) => c.section === "J" && c.decidedBy === "judge");
+export const criterionIds: readonly string[] = rubric.map((c) => c.id);
 
 export function criterion(id: string): Criterion | undefined {
 	return rubric.find((c) => c.id === id);
 }
 
-export function isBlocking(severity: Severity): boolean {
-	return severity === "blocker" || severity === "major";
+/** The rubric as data: the content of rubric.json. */
+export const rubricData = {
+	version: rubricVersion,
+	severities: severityDefinitions,
+	sections,
+	criteria: rubric,
+};
+
+export function renderRubricJson(): string {
+	return `${JSON.stringify(rubricData, null, "\t")}\n`;
 }
 
 /** The rubric as Markdown: the content of rubric.md. */
 export function renderRubric(): string {
+	const list = (values: readonly string[]) => values.join(", ") || "none";
 	const parts = [
 		`# Rubric v${rubricVersion}`,
 		"Generated from `src/rubric.ts` by `pnpm rubric:md`. Do not edit by hand.",
-		"A first version, not calibrated yet. Each line is a yes/no question. Yes means pass.",
-		"Sources: N1 to N10 are Nielsen's heuristics, WCAG is WCAG 2.2, DS is the design system.",
+		"Not calibrated yet. Each line is a yes/no question. Yes means pass. Rule numbers are those of the UI standard in `@kornorg/design-system`. WCAG numbers are WCAG 2.2; none means a rule of our own.",
+		"## Severity",
+		severities.map((s) => `- **${s}**: ${severityDefinitions[s]}`).join("\n"),
+		"The verdict is `fail` if any `new` problem is a blocker or major. `existing` problems never fail a change.",
 	];
 	for (const section of sections) {
 		parts.push(`## ${section.id}. ${section.title}`);
-		if (section.note) parts.push(section.note);
-		const rows = rubric
+		const table = rubric
 			.filter((c) => c.section === section.id)
-			.map(
-				(c: Criterion) =>
-					`| ${c.id} | ${c.text} | ${c.severity} | ${c.needs.join(", ")} | ${c.decidedBy} | ${c.source} |`,
-			);
+			.map((c) => {
+				const measured = c.measure
+					? ` Measure: ${c.measure}${c.numbers ? " Report the numbers." : ""}`
+					: "";
+				return `| ${c.id} | ${c.text}${measured} | ${c.floor ?? "any"} | ${c.needs.join(", ")} |`;
+			});
 		parts.push(
 			[
-				"| ID | Question | Severity | Evidence | Decided by | Source |",
-				"| --- | --- | --- | --- | --- | --- |",
-				...rows,
+				"| ID | Question | Lowest severity | Evidence |",
+				"| --- | --- | --- | --- |",
+				...table,
 			].join("\n"),
 		);
 	}
+	parts.push(
+		"## Mapping",
+		[
+			"| ID | UI standard rules | WCAG 2.2 |",
+			"| --- | --- | --- |",
+			...rubric.map((c) => `| ${c.id} | ${list(c.ui)} | ${list(c.wcag)} |`),
+		].join("\n"),
+	);
 	return `${parts.join("\n\n")}\n`;
 }
