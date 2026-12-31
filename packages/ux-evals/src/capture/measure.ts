@@ -9,7 +9,15 @@ import {
 	type Rgba,
 	textThreshold,
 } from "./color";
-import type { RawAnimation, RawControl, RawFocus, RawPage, RawText } from "./page";
+import type {
+	CoveredBy,
+	PixelChange,
+	RawAnimation,
+	RawControl,
+	RawFocus,
+	RawPage,
+	RawText,
+} from "./page";
 
 export type Status = "pass" | "fail" | "unknown" | "exempt";
 
@@ -47,6 +55,8 @@ export interface Finding extends Where {
 	value?: number;
 	threshold?: number;
 	detail: string;
+	/** For `focus-obscured`: what lies over the element. */
+	coveredBy?: CoveredBy;
 }
 
 type Found = Omit<Finding, keyof Where>;
@@ -181,6 +191,55 @@ export function pageFindings(raw: RawPage, where: Where): Finding[] {
 	return found.map((finding) => ({ ...where, ...finding }));
 }
 
+/**
+ * The contrast an indicator seen in pixels reaches: that of the change at least a fifth of the
+ * changed pixels meet, so that a few antialiased pixels decide nothing. Null when nothing changed.
+ */
+export function pixelContrast(
+	changes: readonly PixelChange[],
+): { value: number; after: Rgba; before: Rgba } | null {
+	const total = changes.reduce((sum, c) => sum + c.count, 0);
+	if (total < 8) return null;
+	const sorted = changes
+		.map((c) => ({ ...c, value: contrast(c.after, c.before) }))
+		.sort((a, b) => b.value - a.value);
+	const needed = Math.max(8, total / 5);
+	let seen = 0;
+	for (const change of sorted) {
+		seen += change.count;
+		if (seen >= needed) return change;
+	}
+	return null;
+}
+
+function describeCover(by: CoveredBy): string {
+	const what = [by.role, by.label && `"${by.label}"`].filter(Boolean).join(" ");
+	const traits = [by.position, what, by.dismissible ? "has a button" : "no button"];
+	return `${by.locator} (${traits.filter(Boolean).join(", ")})`;
+}
+
+function obscured(raw: RawFocus): Pick<Finding, "severity" | "detail" | "coveredBy"> | null {
+	if (!raw.inView) return { severity: "major", detail: "outside the viewport when focused" };
+	const { points, covered, centre, by } = raw.coverage;
+	if (!covered || !by) return null;
+	const most = centre || covered * 2 > points;
+	return {
+		severity: most ? "major" : "minor",
+		detail: `${most ? "covered" : "partly covered"} (${covered} of ${points} points) by ${describeCover(by)}`,
+		coveredBy: by,
+	};
+}
+
+/** Why the computed style alone cannot give the indicator's contrast, or null when it can. */
+export function unreadable(raw: RawFocus): string | null {
+	if (raw.indicator === "none") return null;
+	if (raw.indicator === "default") return "the browser's default ring";
+	if (raw.indicator === "other") return "the indicator is not an outline, ring, border or fill";
+	return "unknown" in effectiveBackground(raw.around, raw.canvas)
+		? "over an image or gradient"
+		: null;
+}
+
 export function focusFinding(raw: RawFocus, where: Where): Finding[] {
 	const base = {
 		...where,
@@ -189,26 +248,29 @@ export function focusFinding(raw: RawFocus, where: Where): Finding[] {
 		locator: raw.locator,
 	};
 	const found: Finding[] = [];
-	if (!raw.inView || raw.covered) {
-		found.push({
-			...base,
-			kind: "focus-obscured",
-			status: "fail",
-			detail: raw.inView ? "covered by other content" : "outside the viewport when focused",
-		});
-	}
+	const cover = obscured(raw);
+	if (cover) found.push({ ...base, kind: "focus-obscured", status: "fail", ...cover });
 	const indicator = { ...base, kind: "focus-indicator" as const, threshold: 3 };
 	const around = effectiveBackground(raw.around, raw.canvas);
+	const why = unreadable(raw);
 	if (raw.indicator === "none") {
 		found.push({ ...indicator, status: "fail", value: 1, detail: "nothing changes on focus" });
-	} else if (!raw.color || "unknown" in around) {
-		const why =
-			raw.indicator === "default"
-				? "the browser's default ring"
-				: raw.indicator === "other"
-					? "the indicator is not an outline, ring, border or fill"
-					: "over an image or gradient";
-		found.push({ ...indicator, status: "unknown", detail: why });
+	} else if (why || !raw.color || "unknown" in around) {
+		const seen = pixelContrast(raw.changes ?? []);
+		found.push(
+			seen
+				? {
+						...indicator,
+						status: seen.value >= 3 ? "pass" : "fail",
+						value: seen.value,
+						detail: `${raw.indicator} ${hex(seen.after)} against ${hex(seen.before)}, from pixels`,
+					}
+				: {
+						...indicator,
+						status: "unknown",
+						detail: `${why}; ${raw.changes ? "no change seen in the pixels" : "pixels not read"}`,
+					},
+		);
 	} else {
 		const fill = blend(raw.fill, around.color);
 		// A border or fill change is judged against what it was; a ring against what it lies on.

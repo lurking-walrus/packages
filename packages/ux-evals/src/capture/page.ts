@@ -59,11 +59,41 @@ export interface RawPage {
 	overflow: RawOverflow[];
 }
 
+/** What lies over a focused element. */
+export interface CoveredBy {
+	locator: string;
+	/** Its computed `position`, to tell a sticky header from a fixed banner. */
+	position: string;
+	role: string;
+	label: string;
+	/** It holds a button, so it can probably be closed. */
+	dismissible: boolean;
+}
+
+/** Points of a focused element that were hit-tested. */
+export interface RawCoverage {
+	points: number;
+	covered: number;
+	centre: boolean;
+	by: CoveredBy | null;
+}
+
+/** Pixels that changed on focus: how many went from `before` to `after`. */
+export interface PixelChange {
+	after: Rgba;
+	before: Rgba;
+	count: number;
+}
+
 export interface RawFocus {
 	locator: string;
 	inView: boolean;
-	covered: boolean;
-	/** `default` is the browser's own ring, whose colours cannot be read. */
+	/** The element's box in the viewport. */
+	box: { x: number; y: number; width: number; height: number };
+	coverage: RawCoverage;
+	/** Read from screenshots when the computed style cannot give the colours. */
+	changes?: PixelChange[];
+	/** `default` is the browser's own ring, whose colours cannot be read from its style. */
 	indicator: "outline" | "default" | "shadow" | "border" | "fill" | "other" | "none";
 	color: Rgba | null;
 	/** For `border` and `fill`, the colour before focus. */
@@ -90,6 +120,11 @@ export interface PageHelpers {
 	focusStart(): { expected: number };
 	/** The focused element, or null when focus left the page or came round again. */
 	focused(): RawFocus | null;
+	blur(): void;
+	/** Gives focus back to the element `blur` took it from. */
+	refocus(): void;
+	/** What differs between two PNGs of the same size, given as base64. */
+	changes(before: string, after: string): Promise<PixelChange[]>;
 	/** Finite animations still running. */
 	running(): number;
 	animations(): RawAnimation[];
@@ -490,6 +525,96 @@ export function installPageHelpers(): void {
 		return { expected: expected.length };
 	};
 
+	const roles: Record<string, string> = {
+		HEADER: "banner",
+		NAV: "navigation",
+		ASIDE: "complementary",
+		FOOTER: "contentinfo",
+		DIALOG: "dialog",
+	};
+
+	// The positioned box the hit element belongs to, short of one that also holds `el`.
+	const coverer = (hit: Element, el: Element): CoveredBy => {
+		const holds = ancestors(el);
+		const chain = ancestors(hit).filter((at) => !holds.includes(at));
+		const at = (kinds: string[]) => chain.find((c) => kinds.includes(getComputedStyle(c).position));
+		const cover = at(["fixed", "sticky"]) ?? at(["absolute"]) ?? hit;
+		const button = 'button, [role="button"], input[type="button"], input[type="submit"]';
+		return {
+			locator: locate(cover),
+			position: getComputedStyle(cover).position,
+			role: cover.getAttribute("role") ?? roles[cover.tagName] ?? "",
+			label: (
+				cover.getAttribute("aria-label") ?? textOf(cover.getAttribute("aria-labelledby") ?? "")
+			).slice(0, 60),
+			dismissible: cover.matches(button) || !!cover.querySelector(button),
+		};
+	};
+
+	// Hit-tests the centre and points inset from the corners and edges. An element, its
+	// descendants, its ancestors and its labels never cover it: a rounded corner or a gap
+	// between lines lets the point through to the parent.
+	const coverage = (el: Element): RawCoverage => {
+		const box = el.getBoundingClientRect();
+		const inset = (size: number) => [size / 2, Math.min(2, size / 2), size - Math.min(2, size / 2)];
+		const own = [el, ...labelsOf(el)];
+		const found: RawCoverage = { points: 0, covered: 0, centre: false, by: null };
+		for (const [i, dx] of inset(box.width).entries()) {
+			for (const [j, dy] of inset(box.height).entries()) {
+				const hit = document.elementFromPoint(box.left + dx, box.top + dy);
+				// Outside the viewport.
+				if (!hit) continue;
+				found.points++;
+				const chain = ancestors(hit);
+				if (own.some((o) => chain.includes(o) || ancestors(o).includes(hit))) continue;
+				found.covered++;
+				const centre = i === 0 && j === 0;
+				found.centre ||= centre;
+				if (centre || !found.by) found.by = coverer(hit, el);
+			}
+		}
+		return found;
+	};
+
+	let blurred: HTMLElement | null = null;
+	const blur = () => {
+		let el = document.activeElement;
+		while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+		blurred = el as HTMLElement | null;
+		blurred?.blur();
+	};
+	const refocus = () => blurred?.focus({ preventScroll: true });
+
+	// Decoded from a blob, which a page's content security policy does not block.
+	const pixels = async (png: string): Promise<ImageData> => {
+		const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+		const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+		const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+		const draw = canvas.getContext("2d") as OffscreenCanvasRenderingContext2D;
+		draw.drawImage(bitmap, 0, 0);
+		return draw.getImageData(0, 0, bitmap.width, bitmap.height);
+	};
+
+	const changes = async (before: string, after: string): Promise<PixelChange[]> => {
+		const [was, now] = [await pixels(before), await pixels(after)];
+		const found = new Map<string, PixelChange>();
+		const at = (image: ImageData, i: number): Rgba => [
+			image.data[i] ?? 0,
+			image.data[i + 1] ?? 0,
+			image.data[i + 2] ?? 0,
+			1,
+		];
+		for (let i = 0; i < now.data.length; i += 4) {
+			const [a, b] = [at(now, i), at(was, i)];
+			if (Math.max(...[0, 1, 2].map((c) => Math.abs((a[c] ?? 0) - (b[c] ?? 0)))) <= 8) continue;
+			const key = `${a}|${b}`;
+			const change = found.get(key) ?? { after: a, before: b, count: 0 };
+			change.count++;
+			found.set(key, change);
+		}
+		return [...found.values()];
+	};
+
 	const focused = (): RawFocus | null => {
 		let el = document.activeElement;
 		while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
@@ -499,18 +624,6 @@ export function installPageHelpers(): void {
 		const box = el.getBoundingClientRect();
 		const inView =
 			box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth;
-		const points = [
-			[box.left + box.width / 2, box.top + box.height / 2],
-			[box.left + 2, box.top + 2],
-			[box.right - 2, box.bottom - 2],
-		];
-		const own = [el, ...labelsOf(el)];
-		const covered =
-			inView &&
-			points.every(([x = 0, y = 0]) => {
-				const top = document.elementFromPoint(x, y);
-				return !!top && !own.some((o) => o.contains(top));
-			});
 		const style = getComputedStyle(el);
 		const now = look(el);
 		const was = before.get(el);
@@ -534,7 +647,8 @@ export function installPageHelpers(): void {
 		return {
 			locator: locate(el),
 			inView,
-			covered,
+			box: { x: box.left, y: box.top, width: box.width, height: box.height },
+			coverage: coverage(el),
 			indicator,
 			color,
 			was: previous,
@@ -587,5 +701,14 @@ export function installPageHelpers(): void {
 	};
 	requestAnimationFrame(sample);
 
-	window.__uxe = { collect, focusStart, focused, running, animations: () => [...seen.values()] };
+	window.__uxe = {
+		collect,
+		focusStart,
+		focused,
+		blur,
+		refocus,
+		changes,
+		running,
+		animations: () => [...seen.values()],
+	};
 }

@@ -117,7 +117,8 @@ in a row are the same. Endless animations are held at their start.
 | --- | --- | --- |
 | Text contrast against the effective background (4.5 or 3) | E6 on surfaces, E7 on fills | major |
 | Borders or fill of inputs, selects, checkboxes, switches, outline buttons (3) | E8 | major |
-| Focus indicator contrast, focus off screen or covered | E9 | major |
+| Focus indicator contrast; focus off screen, or covered at its centre or at most of 9 points | E9 | major |
+| Focus partly covered | E9 | minor |
 | Elements Tab did not reach | E10 | major |
 | Targets under 24 by 24 px, with no spacing, inline or label exception | E11 | major |
 | Sideways scroll and elements past the viewport | E1 (and E13 in a dialog) | major |
@@ -138,8 +139,18 @@ already has failures commits a copy of `measurements.json` as its baseline and p
 Limits:
 
 - Chromium only. No screen reader is run, so announcements (E14) stay for the judge.
-- Contrast is `unknown` over images and gradients, on checkboxes and radios the browser draws,
-  and for the browser's default focus ring.
+- Contrast is `unknown` for text and controls over images and gradients, and on checkboxes and
+  radios the browser draws.
+- Where a focus indicator's colours cannot be read from its style (the browser's default ring,
+  a change that is not an outline, ring, border or fill, or a surface with an image or
+  gradient), it is measured from two screenshots, with and without focus: the contrast that at
+  least a fifth of the changed pixels reach. To take the second, the element is blurred and
+  focused again, so its blur and focus handlers run. Something else moving in that area is
+  counted as a change. It stays `unknown`, with the reason, when no pixel changes.
+- A focus indicator drawn only on a child or a pseudo-element, with nothing changed in the
+  element's own style, is reported as none.
+- Covering is hit-tested: an overlay with `pointer-events: none`, or one drawn by an ancestor's
+  pseudo-element, is not seen. A finding names what covers the element (`coveredBy`).
 - Focus is walked in the default state only. Reduced motion is checked at 390 only, and sees
   CSS and Web Animations, not scripts that move things frame by frame.
 - Content of iframes and shadow roots is not measured.

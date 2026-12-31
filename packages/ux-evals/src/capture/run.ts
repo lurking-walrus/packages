@@ -27,9 +27,10 @@ import {
 	motionFindings,
 	pageFindings,
 	unreachedFinding,
+	unreadable,
 	type Where,
 } from "./measure";
-import { installPageHelpers } from "./page";
+import { installPageHelpers, type PixelChange, type RawFocus } from "./page";
 import type { Measurements } from "./summarize";
 
 export interface CaptureOptions {
@@ -174,6 +175,37 @@ async function visit(
 	return stable;
 }
 
+async function animationsOver(page: Page) {
+	for (let t = 0; t < 40 && (await page.evaluate(() => window.__uxe.running())); t++) {
+		await pause(25);
+	}
+}
+
+/**
+ * Pictures the surroundings of the focused element with and without focus, and returns what
+ * differs. Undefined when it is off screen.
+ */
+async function focusPixels(page: Page, { box }: RawFocus): Promise<PixelChange[] | undefined> {
+	const size = page.viewportSize();
+	if (!size) return undefined;
+	// Room for a ring outside the box.
+	const x = Math.max(Math.floor(box.x) - 8, 0);
+	const y = Math.max(Math.floor(box.y) - 8, 0);
+	const width = Math.min(Math.ceil(box.x + box.width) + 8, size.width) - x;
+	const height = Math.min(Math.ceil(box.y + box.height) + 8, size.height) - y;
+	if (width <= 0 || height <= 0) return undefined;
+	const clip = { x, y, width, height };
+	const picture = async () =>
+		(await page.screenshot({ clip, animations: "disabled" })).toString("base64");
+	const focused = await picture();
+	await page.evaluate(() => window.__uxe.blur());
+	await animationsOver(page);
+	const blurred = await picture();
+	await page.evaluate(() => window.__uxe.refocus());
+	await animationsOver(page);
+	return page.evaluate(([a, b]) => window.__uxe.changes(a, b), [blurred, focused] as const);
+}
+
 /** Tabs through the page and judges each stop. */
 async function focusWalk(
 	page: Page,
@@ -185,12 +217,11 @@ async function focusWalk(
 	const order: string[] = [];
 	for (let i = 0; i < max; i++) {
 		await page.keyboard.press("Tab");
-		for (let t = 0; t < 40 && (await page.evaluate(() => window.__uxe.running())); t++) {
-			await pause(25);
-		}
+		await animationsOver(page);
 		const stop = await page.evaluate(() => window.__uxe.focused());
 		if (!stop) break;
 		order.push(stop.locator);
+		if (unreadable(stop)) stop.changes = await focusPixels(page, stop);
 		findings.push(...focusFinding(stop, where));
 	}
 	if (order.length < Math.min(expected, max)) {

@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { type CaptureConfig, configErrors } from "./config";
-import { type Finding, motionFindings, pageFindings, type Where } from "./measure";
-import type { RawPage } from "./page";
+import {
+	type Finding,
+	focusFinding,
+	motionFindings,
+	pageFindings,
+	pixelContrast,
+	type Where,
+} from "./measure";
+import type { RawFocus, RawPage } from "./page";
 import { plan } from "./run";
 import { type Measurements, summarizeMeasurements } from "./summarize";
 
@@ -120,7 +127,70 @@ describe("findings", () => {
 	});
 });
 
+const stop: RawFocus = {
+	locator: "a",
+	inView: true,
+	box: { x: 0, y: 0, width: 100, height: 20 },
+	coverage: { points: 9, covered: 0, centre: false, by: null },
+	indicator: "default",
+	color: null,
+	was: null,
+	offset: 0,
+	fill: [0, 0, 0, 0],
+	around: [],
+	canvas: [255, 255, 255, 1],
+	field: false,
+};
+
+describe("focus", () => {
+	const by = { locator: "div", position: "fixed", role: "", label: "", dismissible: false };
+	const obscured = (covered: number, centre: boolean) =>
+		focusFinding({ ...stop, coverage: { points: 9, covered, centre, by } }, where).find(
+			(f) => f.kind === "focus-obscured",
+		)?.severity;
+
+	it("is major when the centre or most points are covered, minor when a few are", () => {
+		expect(obscured(0, false)).toBeUndefined();
+		expect(obscured(4, false)).toBe("minor");
+		expect(obscured(5, false)).toBe("major");
+		expect(obscured(1, true)).toBe("major");
+	});
+
+	it("measures changed pixels, not the few antialiased ones", () => {
+		const white = [255, 255, 255, 1] as const;
+		const changes = [
+			{ after: [0, 0, 0, 1] as const, before: white, count: 2 },
+			{ after: [200, 200, 200, 1] as const, before: white, count: 98 },
+		];
+		expect(pixelContrast(changes)?.value).toBeLessThan(3);
+		expect(pixelContrast([])).toBeNull();
+		expect(focusFinding({ ...stop, changes: [] }, where)[0]).toMatchObject({
+			status: "unknown",
+			detail: "the browser's default ring; no change seen in the pixels",
+		});
+	});
+});
+
 describe("summarize", () => {
+	it("lists an ID with only unknowns, and the totals", () => {
+		const unknown: Finding = {
+			...where,
+			kind: "text-contrast",
+			rubric: ["E6"],
+			severity: "major",
+			status: "unknown",
+			locator: "p",
+			detail: "over an image or gradient",
+		};
+		const { text } = summarizeMeasurements({
+			measurements_version: "1",
+			findings: [unknown],
+			errors: [],
+		});
+		expect(text).toMatch(/^E6 .*over an image/m);
+		expect(text).toContain("total: 0 pass, 0 fail, 1 unknown");
+	});
+
 	const finding = (value: number, locator = "p"): Finding => ({
 		...where,
 		kind: "text-contrast",

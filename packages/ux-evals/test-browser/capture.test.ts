@@ -1,4 +1,4 @@
-// Runs the capture in Chromium against three static pages with planted problems.
+// Runs the capture in Chromium against static pages with planted problems.
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -19,7 +19,7 @@ let config: CaptureConfig;
 beforeAll(async () => {
 	server = createServer((request, response) => {
 		const name = (request.url ?? "").slice(1);
-		if (!["good.html", "bad.html", "other.html"].includes(name)) {
+		if (!["good.html", "bad.html", "other.html", "focus.html"].includes(name)) {
 			response.writeHead(404).end();
 			return;
 		}
@@ -126,6 +126,41 @@ describe("ux-evals capture", () => {
 		expect(summary.failed).toBe(true);
 		expect(summary.text).toMatch(/^E6 /m);
 		expect(summarizeMeasurements(measurements, measurements).failed).toBe(false);
+	});
+
+	it("tells covered focus from a rounded corner, and measures the default ring", async () => {
+		await capture({
+			config: { ...config, screens: [{ id: "focus", path: "/focus.html" }], schemes: ["light"] },
+			out: "focus",
+			root: dir,
+		});
+		const { findings } = read<Measurements>("focus", "measurements.json");
+		const covered = findings.filter((f) => f.kind === "focus-obscured" && f.width === 390);
+		expect(covered.map((f) => [f.locator, f.severity])).toEqual([
+			["#half", "minor"],
+			["#under", "major"],
+		]);
+		expect(covered[0]?.coveredBy).toMatchObject({ position: "sticky", dismissible: false });
+		expect(covered[1]?.coveredBy).toMatchObject({
+			position: "fixed",
+			role: "region",
+			label: "Cookie notice",
+			dismissible: true,
+		});
+		expect(covered[1]?.detail).toContain('region "Cookie notice", has a button');
+
+		// No style rule for focus: every ring is the browser's own.
+		const rings = findings.filter((f) => f.kind === "focus-indicator");
+		expect(rings.length).toBeGreaterThanOrEqual(8);
+		// The one under the notice cannot be seen, so there is nothing to measure.
+		const unknown = rings.filter((f) => f.status === "unknown");
+		expect(unknown.map((f) => f.locator)).toEqual(["#under", "#under"]);
+		expect(unknown[0]?.detail).toContain("no change seen in the pixels");
+		for (const id of ["#half", "#card"]) {
+			const ring = rings.find((f) => f.locator === id);
+			expect(ring?.status, id).toBe("pass");
+			expect(ring?.detail).toContain("from pixels");
+		}
 	});
 
 	it("records a step that cannot run and leaves the state missing", async () => {

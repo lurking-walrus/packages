@@ -77,9 +77,10 @@ export function summarizeMeasurements(current: Measurements, baseline?: Measurem
 	for (const id of ids) {
 		const mine = current.findings.filter((f) => f.rubric.includes(id));
 		const fails = mine.filter((f) => f.status === "fail");
-		const unknown = mine.filter((f) => f.status === "unknown").length;
+		const unknowns = mine.filter((f) => f.status === "unknown");
+		const unknown = unknowns.length;
 		if (!fails.length && !unknown) continue;
-		const first = fails.find((f) => f.severity === "major") ?? fails[0];
+		const first = fails.find((f) => f.severity === "major") ?? fails[0] ?? unknowns[0];
 		const example = first
 			? `${first.screen}/${first.state} ${first.width} ${first.theme} ${first.locator}: ${first.value ?? ""} ${first.detail}`
 			: "";
@@ -89,6 +90,9 @@ export function summarizeMeasurements(current: Measurements, baseline?: Measurem
 		);
 	}
 	if (lines.length === 1) lines.push("no failures and nothing unknown");
+	const total = (status: Finding["status"]) =>
+		current.findings.filter((f) => f.status === status).length;
+	lines.push(`total: ${total("pass")} pass, ${total("fail")} fail, ${total("unknown")} unknown`);
 	for (const error of current.errors) lines.push(`not captured: ${error}`);
 	if (baseline && bad.length) {
 		lines.push("", "worse than the baseline:");

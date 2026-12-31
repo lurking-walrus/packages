@@ -15,7 +15,7 @@ change if you use the library only: the rubric, prompt, schema and checks are th
 - `ux-evals capture`: pictures at 390 and 1280 in light and dark, taken once the page stops
   changing, accessibility trees, `measurements.json` (contrast, focus, target size, overflow,
   names, reduced motion) and a `manifest.json` for `validateManifest`.
-- `ux-evals summarize`: measured failures per rubric ID, exit 1 on a major one, with
+- `ux-evals summarize`: measured failures and unknowns per rubric ID, with totals, exit 1 on a major one, with
   `--baseline` to fail only on what is worse.
 - Optional peer dependency: `playwright` (or `@playwright/test`), loaded only by `capture`.
 
