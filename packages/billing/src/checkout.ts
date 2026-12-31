@@ -21,8 +21,10 @@ export type CheckoutInput = {
 	/** Seats, a whole number of at least 1. Default 1. */
 	quantity?: number;
 	/**
-	 * Anything else Checkout takes (tax, promotion codes, a trial). `mode`, `customer`,
-	 * `line_items` and the owner's id in the metadata are the package's.
+	 * Anything else Checkout takes (tax, discounts, a trial). `mode`, `customer`,
+	 * `line_items` and the owner's id in the metadata are the package's. What you set here
+	 * wins over the package's defaults for `allow_promotion_codes` and
+	 * `payment_method_collection`.
 	 */
 	params?: Omit<Stripe.Checkout.SessionCreateParams, "mode" | "customer" | "line_items">;
 };
@@ -46,6 +48,7 @@ export async function createCheckoutSession(
 	const session = await stripe.checkout.sessions.create({
 		client_reference_id: input.owner.id,
 		...input.params,
+		...defaults(input.params),
 		mode: "subscription",
 		customer: customerId,
 		line_items: [{ price: input.priceId, quantity }],
@@ -63,6 +66,27 @@ export async function createCheckoutSession(
 	const kept = single ? await keepOneOpen(stripe, customerId, session) : session;
 	if (!kept.url) throw new Error("Stripe did not return a checkout URL.");
 	return { id: kept.id, url: kept.url };
+}
+
+/**
+ * Every checkout takes a promotion code and asks for no card when nothing is due, so a live
+ * one can be tried for nothing. Stripe refuses `allow_promotion_codes` beside `discounts`, and
+ * a free trial keeps Stripe's own default, which asks for a card for when the trial ends.
+ */
+function defaults(
+	params: CheckoutInput["params"],
+): Pick<
+	Stripe.Checkout.SessionCreateParams,
+	"allow_promotion_codes" | "payment_method_collection"
+> {
+	const data = params?.subscription_data;
+	const trial = data?.trial_period_days !== undefined || data?.trial_end !== undefined;
+	return {
+		allow_promotion_codes:
+			params?.allow_promotion_codes ?? (params?.discounts === undefined ? true : undefined),
+		payment_method_collection:
+			params?.payment_method_collection ?? (trial ? undefined : "if_required"),
+	};
 }
 
 /** Asked of Stripe, not the database: a paid checkout may not have reached the webhook. */

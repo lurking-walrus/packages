@@ -4,6 +4,19 @@ All notable changes to `@kornorg/billing` are recorded here, newest first. The f
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0]
+
+### Changed
+
+- Checkout accepts promotion codes by default (`allow_promotion_codes: true`), except when you
+  pass `discounts`.
+- Checkout asks for no card when nothing is due (`payment_method_collection: "if_required"`),
+  except for a free trial set in `subscription_data`. What you pass in `params` wins.
+- No code change is needed. If you already pass either option, you can remove it. If you hand
+  out codes that are free only for a while, such as "first month free", read
+  [Promotion codes and cards](./README.md#promotion-codes-and-cards) first: those customers now
+  have no card on file for the next invoice.
+
 ## [0.1.1]
 
 ### Fixed
