@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bad page</title>
+<style>
+body { margin: 0; padding: 16px; font: 16px/1.5 sans-serif; background: #ffffff; color: #1a1a1a; }
+/* About 2:1 on white. */
+#faint { color: #b4b4b4; }
+/* About 1.3:1 on white. */
+#weak { border: 1px solid #e0e0e0; background: #ffffff; min-height: 32px; }
+.icons { display: flex; gap: 2px; margin: 16px 0; }
+.icons button { width: 16px; height: 16px; padding: 0; border: 0; background: #1a1a1a; }
+.wide { width: 600px; height: 20px; }
+.slide { animation: slide 900ms linear; }
+@keyframes slide { from { transform: translateX(-40px); } }
+:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Profile</h1>
+<p id="faint">This line is hard to read.</p>
+<label for="weak">Name</label>
+<input id="weak">
+<div class="icons"><button id="small" aria-label="Edit"></button><button id="near" aria-label="Remove"></button></div>
+<div class="slide">Saved</div>
+<div class="wide" id="wide">Wider than a phone</div>
+</main>
+</body>
+</html>

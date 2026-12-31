@@ -5,6 +5,20 @@ All notable changes to `@kornorg/ux-evals` are recorded here, newest first. The 
 [Semantic Versioning](https://semver.org/). Each section is published as that version's
 GitHub Release notes.
 
+## [0.3.0]
+
+`ux-evals`, a command that builds the evidence pack the version 1 judge needs. Nothing to
+change if you use the library only: the rubric, prompt, schema and checks are the same.
+
+### Added
+
+- `ux-evals capture`: pictures at 390 and 1280 in light and dark, taken once the page stops
+  changing, accessibility trees, `measurements.json` (contrast, focus, target size, overflow,
+  names, reduced motion) and a `manifest.json` for `validateManifest`.
+- `ux-evals summarize`: measured failures per rubric ID, exit 1 on a major one, with
+  `--baseline` to fail only on what is worse.
+- Optional peer dependency: `playwright` (or `@playwright/test`), loaded only by `capture`.
+
 ## [0.2.0]
 
 Version 1 of the rubric, judge prompt and result schema, for reviewing a UI pull request.

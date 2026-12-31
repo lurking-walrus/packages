@@ -1,7 +1,7 @@
 {
 	"name": "@kornorg/ux-evals",
-	"version": "0.2.0",
-	"description": "A written UI/UX rubric, a judge prompt, the answer's JSON Schema and checkers, for an AI judge that did not build the interface it reviews.",
+	"version": "0.3.0",
+	"description": "A written UI/UX rubric, a command that captures and measures the evidence, a judge prompt, the answer's JSON Schema and checkers, for an AI judge that did not build the interface it reviews.",
 	"license": "Apache-2.0",
 	"repository": {
 		"type": "git",
@@ -58,12 +58,29 @@
 		"rubric:md": "node scripts/rubric-md.mjs",
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",
-		"test:watch": "vitest"
+		"test:watch": "vitest",
+		"test:browser": "vitest run --config vitest.browser.config.ts"
 	},
 	"devDependencies": {
 		"@types/node": "^26",
+		"playwright": "1.65.1",
 		"tsdown": "^0.23.7",
 		"typescript": "^7.0.2",
 		"vitest": "^5.1.2"
+	},
+	"bin": {
+		"ux-evals": "./dist/cli.mjs"
+	},
+	"peerDependencies": {
+		"@playwright/test": ">=1.50.0 <2",
+		"playwright": ">=1.50.0 <2"
+	},
+	"peerDependenciesMeta": {
+		"@playwright/test": {
+			"optional": true
+		},
+		"playwright": {
+			"optional": true
+		}
 	}
 }

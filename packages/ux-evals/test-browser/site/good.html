@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Good page</title>
+<style>
+:root { color-scheme: light dark; }
+body { margin: 0; padding: 16px; font: 16px/1.5 sans-serif; background: light-dark(#ffffff, #111111); color: light-dark(#1a1a1a, #eeeeee); }
+label, input, button { display: block; margin-bottom: 16px; }
+input { border: 1px solid light-dark(#595959, #a0a0a0); background: transparent; color: inherit; min-height: 32px; }
+button { border: 1px solid transparent; background: #1d4ed8; color: #ffffff; min-height: 32px; padding: 0 12px; }
+:focus-visible { outline: 3px solid light-dark(#1d4ed8, #93c5fd); outline-offset: 2px; }
+.box { transition: opacity 150ms; }
+@media (prefers-reduced-motion: no-preference) { .box { animation: fade 600ms ease-out; } }
+@keyframes fade { from { opacity: 0; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Settings</h1>
+<div class="box">
+<form novalidate onsubmit="event.preventDefault(); document.getElementById('problem').hidden = false">
+<label for="email">Email</label>
+<input id="email" type="email">
+<p id="problem" role="alert" hidden>Enter an email address, such as name@host.</p>
+<button>Save changes</button>
+</form>
+</div>
+</main>
+</body>
+</html>
