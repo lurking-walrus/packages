@@ -15,6 +15,6 @@
 		"verbatimModuleSyntax": false,
 		"types": ["node"]
 	},
-	"include": ["src/**/*.ts", "scripts/**/*.mjs", "*.config.ts", "*.config.mts"],
+	"include": ["src/**/*.ts", "test-browser/**/*.ts", "scripts/**/*.mjs", "*.config.ts", "*.config.mts"],
 	"exclude": ["node_modules", "dist"]
 }

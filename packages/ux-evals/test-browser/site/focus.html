@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Focus</title>
+<style>
+body { margin: 0; font: 16px/1.5 sans-serif; background: #ffffff; color: #1a1a1a; }
+header { position: sticky; top: 0; height: 40px; margin-bottom: -12px; background: #eeeeee; }
+main { padding: 0 16px; }
+ul { list-style: none; padding: 0; margin: 0; }
+li { margin-top: 24px; }
+.card { display: block; height: 96px; border-radius: 24px; background: #eef2ff; color: inherit; }
+#half { display: block; height: 30px; }
+#under { position: absolute; left: 16px; top: calc(100vh - 60px); }
+.notice { position: fixed; left: 0; right: 0; bottom: 0; height: 96px; background: #111111; color: #ffffff; }
+</style>
+</head>
+<body>
+<header><h1 style="margin: 0; font-size: 20px">Focus</h1></header>
+<main>
+<a id="half" href="#a">Half under the header</a>
+<ul style="margin-top: 80px"><li><a id="card" class="card" href="#b">A whole card is one link</a></li></ul>
+<a id="under" href="#c">Under the notice</a>
+</main>
+<div class="notice" role="region" aria-label="Cookie notice">We use cookies. <button>Accept</button></div>
+</body>
+</html>
