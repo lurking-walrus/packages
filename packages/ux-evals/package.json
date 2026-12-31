@@ -1,0 +1,65 @@
+{
+  "name": "@kornorg/ux-evals",
+  "version": "0.1.0",
+  "description": "A written UI/UX rubric, a judge prompt, the answer's JSON Schema and a checker, for evaluating a page with an AI judge that did not build it.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lurking-walrus/packages.git",
+    "directory": "packages/ux-evals"
+  },
+  "homepage": "https://github.com/lurking-walrus/packages/tree/main/packages/ux-evals#readme",
+  "bugs": {
+    "url": "https://github.com/lurking-walrus/packages/issues"
+  },
+  "keywords": [
+    "ux",
+    "ui",
+    "evals",
+    "rubric",
+    "accessibility"
+  ],
+  "type": "module",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "default": "./dist/index.mjs"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.mjs",
+      "default": "./dist/testing.mjs"
+    },
+    "./rubric.md": "./rubric.md",
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "rubric.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "tsdown && node scripts/postbuild.mjs",
+    "prepack": "pnpm run build",
+    "rubric:md": "node scripts/rubric-md.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@types/node": "^26",
+    "tsdown": "^0.23.7",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
