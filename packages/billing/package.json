@@ -1,6 +1,6 @@
 {
   "name": "@kornorg/billing",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Stripe subscription billing for Next.js and Drizzle apps: customers, checkout, portal, idempotent webhooks, entitlements and account deletion.",
   "license": "Apache-2.0",
   "repository": {

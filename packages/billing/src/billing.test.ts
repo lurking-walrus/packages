@@ -58,6 +58,57 @@ describe("checkout and portal", () => {
 		await expect(billing.createCheckoutSession(input)).rejects.toThrow(AlreadySubscribedError);
 	});
 
+	type Params = Parameters<
+		Awaited<ReturnType<typeof setup>>["billing"]["createCheckoutSession"]
+	>[0]["params"];
+	const sent = async (params?: Params) => {
+		const { billing, fake } = await setup();
+		const { id } = await billing.createCheckoutSession({
+			owner: { id: "u1" },
+			priceId: "price_pro",
+			...urls,
+			params,
+		});
+		return fake.sessions.get(id)?.params ?? {};
+	};
+
+	it("takes promotion codes and asks for no card when nothing is due", async () => {
+		expect(await sent()).toMatchObject({
+			allow_promotion_codes: true,
+			payment_method_collection: "if_required",
+		});
+		expect(await sent({ subscription_data: { description: "Pro" } })).toMatchObject({
+			payment_method_collection: "if_required",
+		});
+	});
+
+	it("leaves promotion codes off a checkout with its own discount", async () => {
+		const params = await sent({ discounts: [{ coupon: "half" }] });
+		expect(params.allow_promotion_codes).toBeUndefined();
+		expect(params.payment_method_collection).toBe("if_required");
+	});
+
+	it.each([{ trial_period_days: 14 }, { trial_end: 2_000_000_000 }])(
+		"still asks for a card for a trial (%o)",
+		async (trial) => {
+			const params = await sent({ subscription_data: trial });
+			expect(params.payment_method_collection).toBeUndefined();
+			expect(params.allow_promotion_codes).toBe(true);
+		},
+	);
+
+	it("lets the caller's params win", async () => {
+		expect(
+			await sent({ allow_promotion_codes: false, payment_method_collection: "always" }),
+		).toMatchObject({ allow_promotion_codes: false, payment_method_collection: "always" });
+		expect(
+			await sent({
+				subscription_data: { trial_period_days: 14 },
+				payment_method_collection: "if_required",
+			}),
+		).toMatchObject({ payment_method_collection: "if_required" });
+	});
+
 	it("opens the portal only for a customer", async () => {
 		const { billing } = await setup();
 		const input = { ownerId: "u1", returnUrl: "https://app.test" };

@@ -89,6 +89,35 @@ createAuth({
 Without it, call `await billing.deleteCustomer(ownerId)` before deleting the row, and delete
 nothing if it throws. Do the same when a company or organization that pays is deleted.
 
+## Promotion codes and cards
+
+Every checkout the package creates:
+
+- accepts promotion codes (`allow_promotion_codes: true`), unless you pass `discounts`:
+  Stripe refuses the two together;
+- asks for a card only when something is due (`payment_method_collection: "if_required"`),
+  unless the checkout has a free trial (`subscription_data.trial_period_days` or `trial_end`),
+  where Stripe's default still asks for one.
+
+What you pass in `params` wins. So a live checkout can be tried for nothing with a one-use,
+100% off promotion code, without a card. The package does not read the price, so it cannot
+see a trial that is only set there: state a trial in `subscription_data`.
+
+**A code that is free only for a while leaves a customer with no card.** With a "first month
+free" code, nothing is due at checkout, so no card is asked for, and the second month's
+invoice cannot be paid. The subscription goes `past_due`, which is entitled by default, and
+stays there until your Stripe retry settings end it. Choose one:
+
+- Offer the free month as a trial (`trial_period_days`) instead of a code, so a card is
+  collected.
+- Pass `payment_method_collection: "always"` if the app gives out such codes. A $0 checkout
+  then asks for a card too.
+- Keep the default, set Stripe to cancel the subscription when retries fail, and drop
+  `past_due` from `entitledStatuses` if access must stop as soon as a payment fails.
+
+A code for free access forever (coupon duration `forever`) has no such problem while it
+covers the whole price.
+
 ## Prove it
 
 ```ts
