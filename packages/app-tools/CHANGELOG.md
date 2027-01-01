@@ -5,6 +5,20 @@ All notable changes to `@kornorg/app-tools` are recorded here, newest first. The
 [Semantic Versioning](https://semver.org/). Each section is published as that version's GitHub
 Release notes.
 
+## [0.4.0]
+
+**An app's CI and deploy can newly fail.** `app db check` and `app db deploy` now ask for approval
+for renames and for updates to `NULL`. `db check` reads every migration a pull request adds or
+edits, and `db deploy` every pending one. Make such a migration additive (add the new column, copy,
+drop in a later release) or approve it like any destructive migration.
+
+### Changed
+
+- Flagged: renaming a table, column (`COLUMN` is optional), composite type attribute or schema.
+- Flagged: `UPDATE ... SET column = NULL`, with or without `WHERE`, as `DELETE FROM` is.
+- Renaming an index, constraint or type, and `ON DELETE SET NULL`, are not flagged.
+- `destructiveStatements()` from `@kornorg/app-tools/testing` reports the new kinds too.
+
 ## [0.3.0]
 
 Nothing an app must change.

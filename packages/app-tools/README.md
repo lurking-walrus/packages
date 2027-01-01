@@ -69,7 +69,7 @@ it("is wired to app-tools", () => expect(appWiringProblems(process.cwd())).toEqu
 | `db local` | creates `<package>_dev` (or `DB_NAME`) | local Postgres |
 | `db migrate` | applies migrations for development | `DATABASE_URL` |
 | `db deploy` | the same for production, only with `FORCE_DB_MIGRATIONS=1` or `--now` | `DATABASE_URL` |
-| `db check` | sequence, schema without migration, destructive SQL, full chain from empty | a scratch database it drops |
+| `db check` | sequence, schema without migration, destructive SQL and renames, full chain from empty | a scratch database it drops |
 | `lockfile check` | duplicate keys in `pnpm-lock.yaml` | nothing |
 | `playwright check [--fix]` | workflow Playwright images match the locked `@playwright/test` | workflows, with `--fix` |
 | `doctor --drift` | template files changed, behind or missing | nothing |
@@ -83,11 +83,22 @@ it("is wired to app-tools", () => expect(appWiringProblems(process.cwd())).toEqu
 - a host outside `database.expectedHosts` or `DB_EXPECTED_HOST`, when either is set
 - an empty `DB_EXPECTED_HOST` (a variable that was never set in CI), or a URL without a host
 - destructive SQL (drop table, column, schema or database, any drop that cascades to columns,
-  truncate, delete, column type change), SQL it cannot read (`EXECUTE`) and a `COMMIT` inside a
-  migration, on a database that holds data, without approval (`db migrate` asks only for a remote
-  database). An `UPDATE` that overwrites data is not detected
+  truncate, delete, column type change), renames and NULL updates (below), SQL it cannot read
+  (`EXECUTE`) and a `COMMIT` inside a migration, on a database that holds data, without approval
+  (`db migrate` asks only for a remote database)
 - a migration drizzle would silently skip because the ledger holds a newer one
 - success when a migration is not recorded in the ledger afterwards
+
+Also refused, because they break an app version that is still running or lose data:
+
+- renaming a table, column, composite type attribute or schema (`ALTER TABLE a RENAME b TO c`).
+  Renaming an index, constraint, type, view or sequence is not flagged, and neither is renaming
+  an enum value
+- an `UPDATE` that sets a column to `NULL`, with or without `WHERE`, also in `ON CONFLICT DO
+  UPDATE` and `MERGE`. Other updates that overwrite data are not detected, and `ON DELETE SET NULL`
+  in a constraint is allowed
+
+These two are not looked for in string literals, except the body of a `DO` or a function.
 
 Two runs at once take turns on an advisory lock. Migrations pending together apply in one
 transaction. No command prints a connection string, or the row values in a database error.

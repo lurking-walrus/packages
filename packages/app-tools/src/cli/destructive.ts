@@ -1,5 +1,5 @@
 /**
- * Which migration statements destroy data, and whether someone approved them.
+ * Which migration statements destroy data or rename what a running app uses, and whether someone approved them.
  * A superset of the list the apps' `destructive-migration` pull request check uses.
  */
 import { blobId } from "./blob";
@@ -20,10 +20,17 @@ const TOKEN = {
  * One piece of SQL the way Postgres reads it: the statement text without
  * comments, with every quoted name as `""` and every string as `''`, followed by
  * the text of each string and dollar-quoted body, which may be SQL that runs.
+ * `quoted` marks text from a string literal that is not the body of a `DO` or
+ * of a function.
  */
-function sqlTexts(sql: string): string[] {
+function sqlTexts(sql: string, quoted = false): { text: string; quoted: boolean }[] {
 	let out = "";
-	const nested: string[] = [];
+	const nested: { sql: string; quoted: boolean }[] = [];
+	const string = (body: string) => {
+		const code = /\b(?:DO|AS)(?:\s+LANGUAGE\s+\w+)?\s*$/i.test(out.slice(-40));
+		nested.push({ sql: body, quoted: quoted || !code });
+		out += " '' ";
+	};
 	let i = 0;
 	let token = "";
 	let inner = "";
@@ -53,16 +60,14 @@ function sqlTexts(sql: string): string[] {
 			} while (depth && i < sql.length);
 			out += " ";
 		} else if (take(TOKEN.escapeString)) {
-			nested.push(inner.replace(/\\([\s\S])/g, "$1").replaceAll("''", "'"));
-			out += " '' ";
+			string(inner.replace(/\\([\s\S])/g, "$1").replaceAll("''", "'"));
 		} else if (take(TOKEN.string)) {
-			nested.push(inner.replaceAll("''", "'"));
-			out += " '' ";
+			string(inner.replaceAll("''", "'"));
 		} else if (take(TOKEN.identifier)) {
 			out += ' "" ';
 		} else if (take(TOKEN.dollar)) {
 			const end = sql.indexOf(token, i);
-			nested.push(sql.slice(i, end === -1 ? sql.length : end));
+			nested.push({ sql: sql.slice(i, end === -1 ? sql.length : end), quoted });
 			i = end === -1 ? sql.length : end + token.length;
 			out += " '' ";
 		} else if (take(TOKEN.word)) {
@@ -71,7 +76,10 @@ function sqlTexts(sql: string): string[] {
 			out += sql[i++];
 		}
 	}
-	return [out.replace(/\s+/g, " ").trim(), ...nested.flatMap(sqlTexts)];
+	return [
+		{ text: out.replace(/\s+/g, " ").trim(), quoted },
+		...nested.flatMap((body) => sqlTexts(body.sql, body.quoted)),
+	];
 }
 
 const NAME = '(?:""|[\\w$\\u0080-\\uffff]+)';
@@ -102,6 +110,87 @@ const PATTERNS: [string, RegExp][] = [
 	["dynamic SQL (EXECUTE)", /\bEXECUTE\b(?! (?:FUNCTION|PROCEDURE|ON)\b)/i],
 ];
 
+/**
+ * Renames break an app version that still uses the old name. Indexes, constraints
+ * and types are left out, as dropping one is. Not looked for in string literals.
+ */
+const RENAMES: [string, RegExp][] = [
+	["RENAME TABLE", /\bALTER (?:FOREIGN )?TABLE\b[^;]*?\bRENAME TO\b/i],
+	// COLUMN is optional.
+	["RENAME COLUMN", /\bALTER (?:FOREIGN )?TABLE\b[^;]*?\bRENAME (?!(?:TO|CONSTRAINT)\b)/i],
+	["RENAME ATTRIBUTE", /\bRENAME ATTRIBUTE\b/i],
+	["RENAME SCHEMA", /\bALTER SCHEMA (?:""|[\w$\u0080-\uffff]+) ?RENAME TO\b/i],
+];
+
+/** The assignments of the SET list that starts at `from`, split at its own commas. */
+function assignments(text: string, from: number): string[] {
+	// A word is matched whole, so no keyword is found inside a longer name.
+	const token = /[\w$\u0080-\uffff]+|[(),[\]]/g;
+	token.lastIndex = from;
+	const list: string[] = [];
+	let depth = 0;
+	let start = from;
+	let end = text.length;
+	let previous = "";
+	for (let match = token.exec(text); match; match = token.exec(text)) {
+		const word = match[0].toUpperCase();
+		if (word === "(" || word === "[") depth++;
+		else if (word === ")" || word === "]") depth--;
+		else if (!depth && word === ",") {
+			list.push(text.slice(start, match.index));
+			start = token.lastIndex;
+		}
+		const over =
+			depth < 0 ||
+			(!depth &&
+				(word === "WHERE" ||
+					word === "RETURNING" ||
+					word === "SET" ||
+					(word === "FROM" && previous !== "DISTINCT")));
+		if (over) {
+			end = match.index;
+			break;
+		}
+		previous = word;
+	}
+	list.push(text.slice(start, end));
+	return list;
+}
+
+/** NULL itself, perhaps cast, perhaps before a MERGE's next branch. */
+const IS_NULL = /^[ (]*NULL[ )]*(?:$|::| WHEN (?:NOT )?MATCHED\b)/i;
+
+/**
+ * Whether an UPDATE sets a column to NULL, which discards what it held. With or
+ * without WHERE, as DELETE FROM is. Also `ON CONFLICT DO UPDATE` and a MERGE.
+ * `ON DELETE SET NULL` assigns nothing, so it does not count.
+ */
+function updatesToNull(text: string): boolean {
+	return text.split(";").some((statement) => {
+		const update = /\bUPDATE\b/i.exec(statement);
+		if (!update) return false;
+		const set = /\bSET\b/gi;
+		set.lastIndex = update.index;
+		while (set.exec(statement)) {
+			for (const assignment of assignments(statement, set.lastIndex)) {
+				const equals = assignment.indexOf("=");
+				if (equals === -1) continue;
+				const target = assignment.slice(0, equals);
+				let value = assignment.slice(equals + 1).trim();
+				// SET (a, b) = (NULL, NULL) or ROW(NULL, NULL)
+				const row = target.trim().startsWith("(") && /^(?:ROW ?)?\(/i.exec(value);
+				if (row) {
+					if (assignments(value, row[0].length).some((v) => IS_NULL.test(v.trim()))) return true;
+					continue;
+				}
+				value = value.replace(/^\( ?NULL ?\)/i, "NULL");
+				if (IS_NULL.test(value)) return true;
+			}
+		}
+		return false;
+	});
+}
+
 /** At the top level only: it would leave a later failure half applied and unrecorded. */
 const ENDS_TRANSACTION = /(?:^|;) ?(?:COMMIT|ROLLBACK(?! TO\b)|ABORT|END|PREPARE TRANSACTION)\b/i;
 
@@ -117,12 +206,16 @@ const DROPS_NO_DATA = new RegExp(
 export function destructiveStatements(sql: string): string[] {
 	const found = new Set<string>();
 	for (const piece of sql.split(BREAKPOINT)) {
-		for (const [i, text] of sqlTexts(piece).entries()) {
+		for (const [i, { text, quoted }] of sqlTexts(piece).entries()) {
 			// "ON DELETE CASCADE" and a trigger's "BEFORE TRUNCATE" destroy nothing.
 			const cleaned = text
 				.replace(/\b(BEFORE|AFTER|OF) TRUNCATE\b/gi, " ")
 				.replace(DROPS_NO_DATA, " ");
 			for (const [name, pattern] of PATTERNS) if (pattern.test(cleaned)) found.add(name);
+			if (!quoted) {
+				for (const [name, pattern] of RENAMES) if (pattern.test(cleaned)) found.add(name);
+				if (updatesToNull(cleaned)) found.add("UPDATE ... SET NULL");
+			}
 			if (i === 0 && ENDS_TRANSACTION.test(cleaned)) found.add("ends the transaction");
 		}
 	}
