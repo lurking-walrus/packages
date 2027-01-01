@@ -57,3 +57,26 @@ export function clientIp(headers: Headers, source: ClientIpSource): string | und
 	const entry = entries[entries.length - (source.trustedProxyHops as number)];
 	return entry ? address(entry, false) : undefined;
 }
+
+/**
+ * What a per-visitor limit counts against: an IPv4 address as it is, an IPv6 address by its /64,
+ * the block one connection is usually given. An IPv4 address written as IPv6 counts as IPv4.
+ */
+export function limitKey(ip: string): string {
+	if (isIP(ip) !== 6) return ip;
+	// URL writes an IPv6 address in one canonical, compressed form.
+	const canonical = new URL(`http://[${ip.replace(/%.*$/, "")}]`).hostname.slice(1, -1);
+	const [head = "", tail] = canonical.split("::");
+	const left = head ? head.split(":") : [];
+	const right = tail ? tail.split(":") : [];
+	const gap = tail === undefined ? 0 : 8 - left.length - right.length;
+	const groups = [...left, ...Array<string>(gap).fill("0"), ...right].map((group) =>
+		Number.parseInt(group, 16),
+	);
+	if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff) {
+		const [high = 0, low = 0] = groups.slice(6);
+		return [high >> 8, high & 255, low >> 8, low & 255].join(".");
+	}
+	const network = groups.slice(0, 4).map((group) => group.toString(16));
+	return `${network.join(":")}::/64`;
+}

@@ -4,6 +4,14 @@ All notable changes to `@kornorg/email` are recorded here, newest first. The for
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.1]
+
+### Changed
+
+- The support form's limit counts an IPv6 visitor by the /64 of the address, and an IPv4 address
+  written as IPv6 as that IPv4 address. Nothing to change in an app. Counts kept for an IPv6
+  address start again once.
+
 ## [0.2.0]
 
 ### Added

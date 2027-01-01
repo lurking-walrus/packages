@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMailer } from "./mailer";
 import { clientIp, createSupportHandler, type SupportHandlerOptions } from "./support";
+import { limitKey } from "./support/ip";
 import { memorySupportStore, testTransport } from "./testing";
 
 const valid = {
@@ -99,6 +100,29 @@ describe("support handler", () => {
 		expect(
 			clientIp(new Headers({ "x-real-ip": "[2001:db8::1]:443" }), { header: "x-real-ip" }),
 		).toBe("2001:db8::1");
+	});
+
+	it("counts IPv6 by its /64, and an IPv4 address written as IPv6 as IPv4", () => {
+		const key = limitKey("2001:db8:1:2::1");
+		expect(key).toBe("2001:db8:1:2::/64");
+		expect(limitKey("2001:0DB8:0001:0002:ffff:ffff:ffff:ffff")).toBe(key);
+		expect(limitKey("2001:db8:1:3::1")).not.toBe(key);
+		expect(limitKey("::1")).toBe("0:0:0:0::/64");
+		expect(limitKey("fe80::1%en0")).toBe("fe80:0:0:0::/64");
+		expect(limitKey("::ffff:192.0.2.3")).toBe("192.0.2.3");
+		expect(limitKey("192.0.2.3")).toBe("192.0.2.3");
+	});
+
+	it("keeps the addresses of one IPv6 /64 under one limit", async () => {
+		const { handle } = setup({ clientIp: { header: "x-real-ip" } });
+		const send = async (ip: string, i: number) => {
+			const headers = new Headers({ "x-real-ip": ip });
+			return (await handle({ ...valid, email: `v${i}@demo.dev` }, { headers })).ok;
+		};
+		const results: boolean[] = [];
+		for (let i = 0; i < 7; i++) results.push(await send(`2001:db8:1:2::${i + 1}`, i));
+		expect(results.filter(Boolean)).toHaveLength(5);
+		expect(await send("2001:db8:1:3::1", 9)).toBe(true);
 	});
 
 	it("will not start without a complete choice of header", () => {

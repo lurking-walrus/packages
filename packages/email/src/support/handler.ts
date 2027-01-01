@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { EmailConfigError } from "../errors";
 import { singleLine } from "../headers";
 import type { Mailer } from "../mailer";
-import { assertClientIpSource, type ClientIpSource, clientIp } from "./ip";
+import { assertClientIpSource, type ClientIpSource, clientIp, limitKey } from "./ip";
 import { createSupportSchema, SUPPORT_CATEGORIES, type SupportInput } from "./schema";
 import type { SupportStore } from "./store";
 
@@ -94,7 +94,7 @@ export function createSupportHandler(options: SupportHandlerOptions) {
 		}
 
 		const ipHash = createHash("sha256")
-			.update(`${options.ipSalt}:${ip ?? "unknown"}`)
+			.update(`${options.ipSalt}:${ip ? limitKey(ip) : "unknown"}`)
 			.digest("hex");
 		try {
 			// Store first, then count with this row included: parallel requests can't all
