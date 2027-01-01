@@ -5,6 +5,20 @@ All notable changes to `@kornorg/app-tools` are recorded here, newest first. The
 [Semantic Versioning](https://semver.org/). Each section is published as that version's GitHub
 Release notes.
 
+## [0.5.0]
+
+Nothing an app must change.
+
+### Added
+
+- `@kornorg/app-tools/ai-boundary`: the guard that keeps personal Claude and ChatGPT
+  subscription logins out of deployed builds, for an app to use in place of its own
+  `deployment-boundary.ts` and `model-id.ts`. It exports `assertAiDeploymentBoundary()`,
+  `assertSubscriptionModelAllowed()`, `resolveDeployedEnv()`, `isSubscriptionModel()`,
+  `modelTier()`, `modelName()`, the tier lists and their types, and needs no dependency. It
+  also reads the Lambda runtime marker itself, so a call without `isLambda` is still refused in
+  Lambda.
+
 ## [0.4.0]
 
 **An app's CI and deploy can newly fail.** `app db check` and `app db deploy` now ask for approval

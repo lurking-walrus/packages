@@ -1,6 +1,6 @@
 {
   "name": "@kornorg/app-tools",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Setup, database and migration tooling for Lurking Walrus Next.js apps: createDb() and the `app` command.",
   "license": "Apache-2.0",
   "repository": {
@@ -47,6 +47,11 @@
       "types": "./dist/smoke.d.ts",
       "import": "./dist/smoke.mjs",
       "default": "./dist/smoke.mjs"
+    },
+    "./ai-boundary": {
+      "types": "./dist/ai-boundary.d.ts",
+      "import": "./dist/ai-boundary.mjs",
+      "default": "./dist/ai-boundary.mjs"
     },
     "./package.json": "./package.json"
   },

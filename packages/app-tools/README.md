@@ -179,6 +179,52 @@ Build first (`next build`). `PORT` sets the port, `SMOKE_BASE_URL` checks a serv
 already running, and `env` gives values the server needs to boot (what is already set wins).
 `checkCsp: false` is accepted only for a redirect, and at least one check must keep it on.
 
+## AI deployment boundary
+
+`@kornorg/app-tools/ai-boundary` keeps personal AI subscription logins out of deployed builds.
+Anthropic's and OpenAI's consumer terms allow such a login for the account holder's own use, a
+developer on their own machine, not for serving other people. It has no dependencies.
+
+A model id is `<tier>/<model>`:
+
+| Tier | Authenticates with | Runs |
+| --- | --- | --- |
+| `anthropic`, `openai` | an API key | anywhere |
+| `claude-code`, `codex` | the logged-in CLI's subscription | local development only |
+
+A build is deployed when any of `vercelEnv`, `deployEnv` (your `DEPLOY_ENV`) or the Lambda
+runtime is set. Pass all you have. The package reads `AWS_LAMBDA_FUNCTION_NAME` itself, so
+leaving `isLambda` out does not hide a Lambda. The first set one names the stage, and a Lambda
+with no stage is `production`.
+
+Call it twice. When the AI layer loads, which refuses a subscription model in any deployment and
+an API model without its key in `production`:
+
+```ts
+import { assertAiDeploymentBoundary } from "@kornorg/app-tools/ai-boundary";
+
+assertAiDeploymentBoundary({
+	vercelEnv: env.VERCEL_ENV,
+	deployEnv: env.DEPLOY_ENV,
+	configuredModelIds: [env.AI_MODEL, env.AI_MODEL_FALLBACK].filter((id) => id !== undefined),
+	hasAnthropicKey: Boolean(env.ANTHROPIC_API_KEY),
+	hasOpenAiKey: Boolean(env.OPENAI_API_KEY),
+});
+```
+
+And before a subscription model resolves, which also refuses any `NODE_ENV` but `development`:
+
+```ts
+assertSubscriptionModelAllowed(modelId, {
+	nodeEnv: env.NODE_ENV,
+	vercelEnv: env.VERCEL_ENV,
+	deployEnv: env.DEPLOY_ENV,
+});
+```
+
+Both throw. `resolveDeployedEnv`, `isSubscriptionModel`, `modelTier` and `modelName` are
+exported too.
+
 ## Test databases
 
 `@kornorg/app-tools/test-db` gives a test a throwaway in-memory Postgres (PGlite) with every

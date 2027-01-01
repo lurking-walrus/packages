@@ -6,6 +6,7 @@ export default defineConfig({
 		testing: "src/testing.ts",
 		"test-db": "src/test-db.ts",
 		smoke: "src/smoke.ts",
+		"ai-boundary": "src/ai-boundary.ts",
 		cli: "src/cli.ts",
 	},
 	format: ["esm"],
