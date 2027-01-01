@@ -250,6 +250,58 @@ describe("destructive statements", () => {
 		'DO $$ BEGIN\n ALTER TABLE "a" ADD CONSTRAINT "f" FOREIGN KEY ("x") REFERENCES "b"("id") ON DELETE cascade;\nEXCEPTION WHEN duplicate_object THEN null;\nEND $$;',
 	])("allows %s", (sql) => expect(destructiveStatements(sql)).toEqual([]));
 
+	it.each([
+		["ALTER TABLE a RENAME TO b;", "RENAME TABLE"],
+		["alter\n  table\tif exists only public.a\n rename\n to b", "RENAME TABLE"],
+		['ALTER TABLE"public"."my table"RENAME TO"b";', "RENAME TABLE"],
+		["ALTER FOREIGN TABLE a RENAME TO b;", "RENAME TABLE"],
+		["ALTER TABLE a RENAME COLUMN b TO c;", "RENAME COLUMN"],
+		["Alter Table a Rename b To c;", "RENAME COLUMN"],
+		['ALTER TABLE "a" RENAME "old col" TO "new col";', "RENAME COLUMN"],
+		["ALTER TABLE a /* x */ RENAME -- y\n COLUMN b TO c;", "RENAME COLUMN"],
+		["DO $$ BEGIN ALTER TABLE a RENAME b TO c; END $$;", "RENAME COLUMN"],
+		["DO 'BEGIN ALTER TABLE a RENAME b TO c; END';", "RENAME COLUMN"],
+		["ALTER TYPE t RENAME ATTRIBUTE a TO b;", "RENAME ATTRIBUTE"],
+		['ALTER SCHEMA "a" RENAME TO b;', "RENAME SCHEMA"],
+		["UPDATE a SET b = NULL;", "UPDATE ... SET NULL"],
+		["update\n only public.a as x\n set b=null", "UPDATE ... SET NULL"],
+		['UPDATE "a" SET "b c"=NULL::text WHERE id = 1;', "UPDATE ... SET NULL"],
+		["UPDATE a SET b = 1, c = (NULL) RETURNING *;", "UPDATE ... SET NULL"],
+		["UPDATE a SET b = c IS DISTINCT FROM d, e = NULL;", "UPDATE ... SET NULL"],
+		["UPDATE a SET (b, c) = (1, NULL);", "UPDATE ... SET NULL"],
+		["UPDATE a SET b = NULL FROM d WHERE d.i = a.i;", "UPDATE ... SET NULL"],
+		["WITH x AS (UPDATE a SET b = NULL) SELECT 1;", "UPDATE ... SET NULL"],
+		["INSERT INTO a VALUES (1) ON CONFLICT (i) DO UPDATE SET b = NULL;", "UPDATE ... SET NULL"],
+		[
+			"MERGE INTO a USING d ON a.i = d.i WHEN MATCHED THEN UPDATE SET b = NULL WHEN NOT MATCHED THEN DO NOTHING;",
+			"UPDATE ... SET NULL",
+		],
+		["DO $$ BEGIN UPDATE a SET b = NULL; END $$;", "UPDATE ... SET NULL"],
+	])("names %j as %s", (sql, kind) => expect(destructiveStatements(sql)).toEqual([kind]));
+	it.each([
+		"ALTER TABLE a ADD COLUMN rename_to text;",
+		"ALTER TABLE a ADD COLUMN b text DEFAULT NULL;",
+		"ALTER TABLE a ALTER COLUMN b SET NOT NULL;",
+		"ALTER TABLE a ALTER COLUMN b SET DEFAULT NULL;",
+		"ALTER TABLE a ADD CONSTRAINT f FOREIGN KEY (x) REFERENCES b ON DELETE SET NULL;",
+		"ALTER TABLE a ADD CONSTRAINT f FOREIGN KEY (x) REFERENCES b ON UPDATE SET NULL ON DELETE SET NULL;",
+		"CREATE TABLE a (x int REFERENCES b ON DELETE SET NULL (x), y int);",
+		"ALTER TABLE a RENAME CONSTRAINT b TO c;",
+		"ALTER INDEX i RENAME TO j;",
+		"ALTER TYPE t RENAME TO u;",
+		"UPDATE a SET x = 1;",
+		"UPDATE a SET x = 1 WHERE y IS NULL;",
+		"UPDATE a SET x = 1 WHERE y = NULL;",
+		"UPDATE a SET x = coalesce(y, NULL), z = NULLIF(w, '');",
+		"UPDATE a SET x = CASE WHEN y = NULL THEN 1 END;",
+		"UPDATE a SET x = 'NULL';",
+		"UPDATE a SET (x, y) = (1, 2);",
+		"-- ALTER TABLE a RENAME TO b;\n/* UPDATE a SET b = NULL; */ SELECT 1;",
+		"SELECT 'ALTER TABLE a RENAME TO b';",
+		"INSERT INTO docs (body) VALUES ('UPDATE a SET b = NULL');",
+		"COMMENT ON TABLE a IS E'ALTER TABLE a RENAME b TO c';",
+	])("allows %j", (sql) => expect(destructiveStatements(sql)).toEqual([]));
+
 	const env = { GITHUB_REPOSITORY: "o/r", GITHUB_SHA: "abc", GITHUB_TOKEN: "t" };
 	const sql = "DROP TABLE x;";
 	const lookup = { env, label: "destructive-migration", file: "drizzle/0001_x.sql", sql };
@@ -324,6 +376,9 @@ describe("hostile input", () => {
 		const started = Date.now();
 		destructiveStatements(`SELECT E'${long}`);
 		destructiveStatements(`SELECT '${long}`);
+		destructiveStatements("UPDATE ".repeat(20_000));
+		destructiveStatements(`UPDATE a ${"SET ".repeat(20_000)}`);
+		destructiveStatements(`UPDATE a SET ${"b = 1, ".repeat(20_000)}c = 2`);
 		readLockfile(`a: ${" ".repeat(50_000)}b\nc: {d: "${'\\"'.repeat(20_000)}\n`);
 		readLockfile(`$: ${": a".repeat(20_000)}\u2028`);
 		expect(Date.now() - started).toBeLessThan(5_000);
