@@ -26,6 +26,15 @@ describe("runtime entry point", () => {
 	});
 });
 
+describe("./ai-boundary", () => {
+	it("has no dependencies and nothing of the command", () => {
+		const url = new URL("./ai-boundary.ts", import.meta.url);
+		const seen = new Set<string>();
+		expect(imports(url, seen)).toEqual([]);
+		expect([...seen].filter((file) => file.includes("/cli"))).toEqual([]);
+	});
+});
+
 describe("the command and ./testing", () => {
 	it("import only Node, so they run before install and never load PGlite or vitest", () => {
 		for (const entry of ["./cli.ts", "./testing.ts"]) {
