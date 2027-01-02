@@ -5,6 +5,24 @@ All notable changes to `@kornorg/app-tools` are recorded here, newest first. The
 [Semantic Versioning](https://semver.org/). Each section is published as that version's GitHub
 Release notes.
 
+## [0.6.0]
+
+**An app's test can newly fail.** `appWiringProblems()` now reports any `@kornorg/*` dependency
+that is not pinned to one exact version, and, for an app that builds with OpenNext, a deploy that
+could run a copy the lockfile does not hold.
+
+### Added
+
+- `appWiringProblems()` checks `dependencies`, `devDependencies` and `optionalDependencies` of the
+  root `package.json` and of every package listed in `pnpm-workspace.yaml`. `1.2.3` and
+  `1.2.3-rc.1` pass; ranges, tags, `workspace:`, `file:`, `npm:`, git and URL specs do not.
+- For OpenNext: `@opennextjs/aws` pinned exactly in `devDependencies`; the deploy runs the
+  installed copy (`buildCommand: "pnpm run <script>"` in `sst.config.ts` with that script
+  `open-next build`, or `pnpm exec open-next build` in `scripts/deploy*.sh`); no
+  `openNextVersion`; no `@latest` or `npx` OpenNext in deploy scripts and workflows.
+- `pinningProblems(root)` from `./testing`: these checks alone, for an app that is not otherwise
+  wired to this package yet. An app can delete its own copies of these tests.
+
 ## [0.5.0]
 
 Nothing an app must change.
