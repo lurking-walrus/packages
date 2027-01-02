@@ -191,4 +191,27 @@ describe("webhook", () => {
 		await billing.processEvent({ ...connect, account: "acct_1" });
 		expect(await rows()).toHaveLength(0);
 	});
+
+	// A real one-off payment names no subscription. The second row shows the mode decides,
+	// not the missing id.
+	it.each([
+		["no subscription", false],
+		["a subscription", true],
+	])("acknowledges a one-off payment's checkout naming %s, and reads none", async (_, named) => {
+		const { billing, fake, rows } = await setup();
+		const customerId = await billing.getOrCreateCustomer({ id: "u1" });
+		const sent = fake.events.of("checkout.session.completed", {
+			id: "cs_1",
+			object: "checkout.session",
+			mode: "payment",
+			customer: customerId,
+			subscription: named ? fake.subscribe(customerId).id : null,
+		});
+		expect(await outcome(await billing.handleWebhook(fake.request(sent)))).toEqual({
+			status: 200,
+			outcome: "processed",
+		});
+		expect(fake.calls).not.toContain("subscriptions.retrieve");
+		expect(await rows()).toHaveLength(0);
+	});
 });
