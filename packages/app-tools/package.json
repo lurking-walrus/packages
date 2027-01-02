@@ -1,6 +1,6 @@
 {
   "name": "@kornorg/app-tools",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Setup, database and migration tooling for Lurking Walrus Next.js apps: createDb() and the `app` command.",
   "license": "Apache-2.0",
   "repository": {

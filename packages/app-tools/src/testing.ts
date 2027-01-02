@@ -1,6 +1,6 @@
 /**
- * For an app's own test: proves the app is wired to this package and that no
- * copied script is left to drift.
+ * For an app's own test: proves the app is wired to this package, that no copied
+ * script is left to drift and that what it deploys is pinned (`pinningProblems`).
  *
  *   expect(appWiringProblems(process.cwd())).toEqual([]);
  */
@@ -8,10 +8,12 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { loadConfig } from "./cli/config";
 import { checkSequence } from "./cli/migrations";
+import { pinningProblems } from "./pins";
 import { SHIM, SHIM_PATH } from "./shim";
 
 export { destructiveStatements } from "./cli/destructive";
 export { duplicateKeys } from "./cli/lockfile";
+export { pinningProblems } from "./pins";
 
 /** Script name to the `app` command it must run, when the app has that script. */
 const SCRIPTS: Record<string, string> = {
@@ -61,6 +63,7 @@ export function appWiringProblems(root: string): string[] {
 	if (!scripts["db:deploy"] && !scripts["db:migrate:deploy"]) {
 		problems.push('no "db:deploy" or "db:migrate:deploy" script');
 	}
+	problems.push(...pinningProblems(root));
 	for (const file of REPLACED) {
 		if (existsSync(at(file))) problems.push(`delete ${file}: the package replaces it`);
 	}

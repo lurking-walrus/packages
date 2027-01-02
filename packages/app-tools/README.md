@@ -60,6 +60,18 @@ import { expect, it } from "vitest";
 it("is wired to app-tools", () => expect(appWiringProblems(process.cwd())).toEqual([]));
 ```
 
+It also checks that what the app installs and deploys is pinned:
+
+- every `@kornorg/*` dependency (`dependencies`, `devDependencies`, `optionalDependencies`, at
+  the root and in each package of `pnpm-workspace.yaml`) is one exact version, such as `1.2.3`
+  or `1.2.3-rc.1`: no range, tag, `workspace:`, `file:`, `npm:`, git or URL spec;
+- an app that builds with OpenNext pins `@opennextjs/aws` exactly in `devDependencies` and
+  deploys with that copy: `buildCommand: "pnpm run build:open-next"` (script `open-next build`)
+  in `sst.config.ts`, or `pnpm exec open-next build` in `scripts/deploy*.sh`, with no
+  `openNextVersion`, `@latest` or `npx` OpenNext in the deploy.
+
+`pinningProblems(process.cwd())` runs only these checks.
+
 ## Commands
 
 | Command | What it does | Writes to |
